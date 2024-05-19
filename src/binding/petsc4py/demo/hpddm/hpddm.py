@@ -65,3 +65,8 @@ ksp.solve(b, x)
 gc, oc = pc.getHPDDMComplexities()
 if rank == 0:
   print("grid complexity = ", gc, ", operator complexity = ", oc, sep = "")
+
+P0 = pc.createHPDDMDeflationMat()
+P0.viewFromOptions("-P0")
+A0 = A.ptap(P0)
+A0.viewFromOptions("-A0")
