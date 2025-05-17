@@ -5352,12 +5352,14 @@ static PetscErrorCode DMSetFromOptions_Plex(DM dm, PetscOptionItems PetscOptions
     PetscCall(PetscOptionsBool("-dm_coord_space", "Use an FEM space for coordinates", "", coordSpace, &coordSpace, NULL));
     // Check for existing coordinate space
     PetscCall(DMGetCoordinateDM(dm, &cdm));
-    PetscCall(DMGetDS(cdm, &cds));
-    if (cds) {
-      PetscCall(PetscDSGetDiscretization(cds, 0, &obj));
-      if (obj) {
-        PetscCall(PetscObjectGetClassId(obj, &id));
-        if (id == PETSCFE_CLASSID) alreadyCreated = PETSC_TRUE;
+    if (cdm->Nds > 0) {
+      PetscCall(DMGetDS(cdm, &cds));
+      if (cds) {
+        PetscCall(PetscDSGetDiscretization(cds, 0, &obj));
+        if (obj) {
+          PetscCall(PetscObjectGetClassId(obj, &id));
+          if (id == PETSCFE_CLASSID) alreadyCreated = PETSC_TRUE;
+        }
       }
     }
     // Make a coordinate space
