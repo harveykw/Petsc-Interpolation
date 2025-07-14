@@ -47,7 +47,9 @@ typedef struct {
   PetscInt       Ls; // This needs to be set manually for now becuase I can't get the options to work right from the plex inside the c binding
   Mat            pv;
   PetscScalar    *transform;
+  PetscBool      coarsen_wilson;
   DM             lsdm[16];
+  SNES           snes;
 } AppCtx;
 
 PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
@@ -74,6 +76,7 @@ PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
   options->runkrylov          = PETSC_TRUE;
   options->fixGauge           = PETSC_FALSE;
   options->coarsenDW          = PETSC_FALSE;
+  options->coarsen_wilson     = PETSC_FALSE;
   options->Ls                 = 16;
 
   PetscOptionsBegin(comm, "", "Meshing Problem Options", "DMPLEX");
@@ -86,6 +89,7 @@ PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
   PetscCall(PetscOptionsBool("-run_krylov_solve", "Run the krylov solver", "ex7.c", options->runkrylov, &options->runkrylov, NULL));
   PetscCall(PetscOptionsBool("-run_gauge_fixer", "Fix to the Landau gauge", "ex7.c", options->fixGauge, &options->fixGauge, NULL));
   PetscCall(PetscOptionsBool("-coarsen_domain_wall", "Coarsen Dw operator", "ex7.c", options->coarsenDW, &options->coarsenDW, NULL));
+  PetscCall(PetscOptionsBool("-coarsen_wilson", "Coarsen Dw operator", "ex7.c", options->coarsen_wilson, &options->coarsen_wilson, NULL));
   PetscCall(PetscOptionsBool("-use_fine_and_coarse", "Solve each level individually to get the projected error of the coarse basis", "ex7.c", options->solveFineAndCoarse, &options->solveFineAndCoarse, NULL));
   PetscCall(PetscOptionsBool("-save_eigenbasis", "Save each eigenvector from the EPS", "ex7.c", options->write_eig, &options->write_eig, NULL));
   PetscCall(PetscOptionsBool("-test_coarsening", "Save each eigenvector from the EPS", "ex7.c", options->testCoarsening, &options->testCoarsening, NULL));
@@ -364,6 +368,70 @@ static PetscErrorCode ComputeResidual_Dagger(Mat F, Vec u, Vec f)
   PetscCall(ComputeResidual(F, u, f, PETSC_TRUE));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
+
+static PetscErrorCode ComputeResidual_SNES(DM dm, Vec u, Vec f, PetscBool dag)
+{
+  DM                 dmAux;
+  Vec                gauge;
+  PetscSection       s, sGauge;
+  const PetscScalar *ua;
+  PetscScalar       *fa, *link;
+  PetscInt           dim, vStart, vEnd;
+  AppCtx            *user;
+
+  PetscFunctionBeginUser;
+  PetscCall(DMGetApplicationContext(dm, &user));
+  PetscCall(DMGetDimension(dm, &dim));
+  PetscCall(DMGetLocalSection(dm, &s));
+  PetscCall(DMPlexGetDepthStratum(dm, 0, &vStart, &vEnd));
+  PetscCall(VecGetArrayRead(u, &ua));
+  PetscCall(VecGetArray(f, &fa));
+
+  PetscCall(DMGetAuxiliaryVec(dm, NULL, 0, 0, &gauge));
+  PetscCall(VecViewFromOptions(gauge, NULL, "-residual_gauge_view"));
+  PetscCall(VecGetDM(gauge, &dmAux));
+  PetscCall(DMGetLocalSection(dmAux, &sGauge));
+  PetscCall(VecGetArray(gauge, &link));
+  // Loop over y
+  for (PetscInt v = vStart; v < vEnd; ++v) {
+    const PetscInt *supp;
+    PetscInt        xdof, xoff;
+
+    PetscCall(DMPlexGetSupport(dm, v, &supp));
+    PetscCall(PetscSectionGetDof(s, v, &xdof));
+    PetscCall(PetscSectionGetOffset(s, v, &xoff));
+    // Diagonal
+    for (PetscInt i = 0; i < xdof; ++i) fa[xoff + i] = (user->mass + 4) * ua[xoff + i];
+    // Loop over mu
+    for (PetscInt d = 0; d < dim; ++d) {
+      const PetscInt *cone;
+      PetscInt        yoff, goff;
+
+      // Left action -(1 + \gamma_\mu)/2 \otimes U^\dagger_\mu(y) \delta_{x - \mu,y} \psi(y)
+      PetscCall(DMPlexGetCone(dm, supp[2 * d + 0], &cone));
+      PetscCall(PetscSectionGetOffset(s, cone[0], &yoff));
+      PetscCall(PetscSectionGetOffset(sGauge, supp[2 * d + 0], &goff));
+      PetscCall(ComputeAction(d, PETSC_FALSE, dag, &link[goff], &ua[yoff], &fa[xoff]));
+      // Right edge -(1 - \gamma_\mu)/2 \otimes U_\mu(x) \delta_{x + \mu,y} \psi(y)
+      PetscCall(DMPlexGetCone(dm, supp[2 * d + 1], &cone));
+      PetscCall(PetscSectionGetOffset(s, cone[1], &yoff));
+      PetscCall(PetscSectionGetOffset(sGauge, supp[2 * d + 1], &goff));
+      PetscCall(ComputeAction(d, PETSC_TRUE, dag, &link[goff], &ua[yoff], &fa[xoff]));
+    }
+  }
+  PetscCall(VecRestoreArray(f, &fa));
+  PetscCall(VecRestoreArray(gauge, &link));
+  PetscCall(VecRestoreArrayRead(u, &ua));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+static PetscErrorCode ComputeResidual_SNESFunction(DM dm, Vec u, Vec f){
+    PetscFunctionBeginUser;
+    PetscCall(ComputeResidual_SNES(dm, u, f, PETSC_FALSE));
+    PetscCall(ComputeResidual_SNES(dm, u, f, PETSC_TRUE));
+    PetscFunctionReturn(PETSC_SUCCESS);
+}
+
 /*
 -- From Peter Boyle at https://github.com/paboyle/PETSc-Grid/blob/main/petsc_fermion.h --
 */
@@ -1067,7 +1135,7 @@ static PetscErrorCode RestrictSolution_GaugeTransform(Mat M, Vec u, Vec c)
   PetscInt size = 8*8*8*8;
   // loop over vertices on the fine grid and get their associated
   // fermion field values
-  PetscInt Ls = user->Ls;
+  PetscInt Ls = user->domainWall ? user->Ls : 1;
   PetscPrintf(PETSC_COMM_WORLD, "Coarsening ls %" PetscInt_FMT" \n", Ls);
   for (PetscInt s5 = 0; s5 < Ls; ++s5){
     cv = cvStart;
@@ -1162,7 +1230,7 @@ static PetscErrorCode Interpolation_GaugeTransform(Mat M, Vec c, Vec u)
     PetscInt size = 8*8*8*8;
     // loop over vertices on the fine grid and get their associated
     // fermion field values
-    PetscInt Ls = user->Ls;
+    PetscInt Ls = user->domainWall ? user->Ls : 1;
     for (PetscInt s5 = 0; s5 < Ls; ++s5){
       cv = cvStart;
       for (PetscInt t = 0; t < nt; t += 2) {
@@ -1272,7 +1340,7 @@ static PetscErrorCode SetupWilson(DM dm, PetscBool setGauge, Mat *WilsonOperator
 {
   Vec      u;
   PetscInt locSize;
-  PetscBool isPV;
+  PetscBool isPV = PETSC_FALSE;
   PetscInt Ls;
   PetscFunctionBegin;
   PetscCall(PetscSetGauge_Grid(dm, GRID_LATTICE_FILE, isPV, Ls, user->fixGauge, user->transform, user->gridFile));
@@ -1462,6 +1530,37 @@ static PetscErrorCode TestCoarsening(MPI_Comm comm, DM dm, Mat M, Mat MC, Mat R,
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+static PetscErrorCode FormFunction(DM dm, Vec X, Vec R, void *ctx){
+    Vec f;
+    Vec rhs;
+    SNES snes;
+    AppCtx *user;
+
+    PetscFunctionBegin;
+    PetscCall(DMGetApplicationContext(dm, (void*) user));
+    PetscCall(ComputeResidual_SNESFunction(dm, X, R));
+    PetscCall(SNESGetRhs(user->snes, &rhs));
+    PetscCall(VecAXPY(R, -1.0, rhs));
+    PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+static PetscErrorCode FormJacobian(DM dm, Vec X, Mat J, Mat Ja, void *ctx){
+    Vec u;
+    PetscInt size;
+    PetscFunctionBegin;
+    PetscCall(DMCreateLocalVector(dm, &u));
+    PetscCall(VecGetLocalSize(u, &size));
+    PetscCall(MatSetType(J, MATSHELL));
+    PetscCall(MatSetSizes(J, size, size, PETSC_DETERMINE, PETSC_DETERMINE));
+    PetscCall(MatShellSetOperation(J, MATOP_MULT, (void (*)(void))ComputeResidual_Forward));
+    PetscCall(MatShellSetOperation(J, MATOP_MULT_TRANSPOSE, (void (*)(void))ComputeResidual_Dagger));
+    PetscCall(MatSetType(Ja, MATSHELL));
+    PetscCall(MatSetSizes(Ja, size, size, PETSC_DETERMINE, PETSC_DETERMINE));
+    PetscCall(MatShellSetOperation(Ja, MATOP_MULT, (void (*)(void))ComputeResidual_Forward));
+    PetscCall(MatShellSetOperation(Ja, MATOP_MULT_TRANSPOSE, (void (*)(void))ComputeResidual_Dagger));
+    PetscFunctionReturn(PETSC_SUCCESS);
+}
+
 // BCGS test case
 int main(int argc, char **argv)
 {
@@ -1526,14 +1625,43 @@ int main(int argc, char **argv)
       PetscCall(MatDestroy(&R));
       PetscCall(DMDestroy(&cdm));
     }
-
   }
   else {
+
     PetscCall(DMCreateGlobalVector(dm, &u));
     PetscCall(DMCreateGlobalVector(dm, &f));
+
+    PetscCall(PetscRandomCreate(PETSC_COMM_SELF, &r));
+    PetscCall(PetscRandomSetType(r, PETSCRAND48));
+    PetscCall(VecSetRandom(u, r));
+    PetscCall(PetscRandomDestroy(&r));
+    //PetscCall(VecZeroEntries(f));
     PetscCall(SetupWilson(dm, PETSC_TRUE, &M, &user));
     PetscCall(MatSetDM(M, dm));
     PetscCall(PetscCheckWilsonWithGrid(dm, M, u, f));
+    if (user.coarsen_wilson){
+      DM cdm;
+      Mat MC, R;
+      SNES snes;
+
+      PetscCall(SetupCoarseSpace(comm, &cdm, &user));
+      PetscCall(SetupDiscretization(cdm, &user));
+      PetscCall(SetupAuxDiscretization(cdm, &user));
+      PetscCall(RestrictGaugeField(dm, cdm));
+      PetscCall(SetUpDW(cdm, &MC, PETSC_FALSE, 4, PETSC_FALSE, &user));
+      PetscCall(DMSetCoarseDM(dm, cdm));
+
+      PetscCall(SNESCreate(PETSC_COMM_WORLD, &snes));
+      PetscCall(SNESSetFromOptions(snes));
+      PetscCall(SNESSetDM(snes, dm));
+      //PetscCall(SNESSetFunction(snes, f, FormFunction, NULL));
+      PetscCall(DMSNESSetFunctionLocal(dm, FormFunction, (void *) &user));
+      PetscCall(DMSNESSetJacobianLocal(dm, FormJacobian, (void *) &user));
+      (&user)->snes = snes;
+      PetscCall(SNESSolve(snes, u, f));
+    }
+    PetscCall(VecDestroy(&u));
+    PetscCall(VecDestroy(&f));
   }
   PetscCall(MatDestroy(&M));
   PetscCall(DMDestroy(&dm));
