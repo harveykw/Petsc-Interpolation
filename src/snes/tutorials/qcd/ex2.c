@@ -623,6 +623,62 @@ static PetscErrorCode DdwfDagDdwf(Mat M, Vec u, Vec f)
   PetscCall(VecDestroy(&tmp));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
+/*
+ * Applies domain wall operator defined over a 5D plex that has constructed links in L_s
+ * without faking replicas. Mass terms are stored in links in d5
+ */
+static PetscErrorCode DdwfInternal_5DPlex(Mat M, Vec u, Vec f, PetscBool dag)
+{
+  DM                 dm, dmAux;
+  Vec                gauge;
+  PetscSection       s, sGauge;
+  const PetscScalar *ua;
+  PetscScalar       *fa, *link, M5 = 1.8;
+  PetscInt           dim, vStart, vEnd;
+  AppCtx            *ctx;
+
+  PetscFunctionBeginUser;
+  PetscCall(MatGetDM(M, &dm));
+  PetscCall(DMGetApplicationContext(dm, &ctx));
+  PetscCall(DMGetDimension(dm, &dim));
+  PetscCall(DMGetLocalSection(dm, &s));
+  PetscCall(DMPlexGetDepthStratum(dm, 0, &vStart, &vEnd));
+  PetscCall(VecGetArrayRead(u, &ua));
+  PetscCall(VecGetArray(f, &fa));
+  PetscCall(DMGetAuxiliaryVec(dm, NULL, 0, 0, &gauge));
+  PetscCall(VecGetDM(gauge, &dmAux));
+  PetscCall(DMGetLocalSection(dmAux, &sGauge));
+  PetscCall(VecGetArray(gauge, &link));
+  for (PetscInt v = vStart; v < vEnd; ++v) {
+    const PetscInt *supp;
+    PetscInt        xdof, xoff;
+
+    DMPlexGetSupport(dm, v, &supp);
+    PetscSectionGetDof(s, v, &xdof);
+    PetscSectionGetOffset(s, v, &xoff);
+    // Diagonal
+    for (PetscInt i = 0; i < xdof; ++i) fa[xoff + i] = (5 - M5) * ua[xoff + i];
+    for (PetscInt d = 0; d < dim; ++d) {
+      const PetscInt *cone;
+      PetscInt        yoff, goff;
+      // Left action -(1 + \gamma_\mu)/2 \otimes U^\dagger_\mu(y) \delta_{x - \mu,y} \psi(y)
+      DMPlexGetCone(dm, supp[2 * d + 0], &cone);
+      PetscSectionGetOffset(s, cone[0], &yoff);
+      PetscSectionGetOffset(sGauge, supp[2 * d + 0], &goff);
+      DdwfDhop(d, PETSC_FALSE, dag, &link[goff], &ua[yoff], &fa[xoff]);
+      // Right edge -(1 - \gamma_\mu)/2 \otimes U_\mu(x) \delta_{x + \mu,y} \psi(y)
+      DMPlexGetCone(dm, supp[2 * d + 1], &cone);
+      PetscSectionGetOffset(s, cone[1], &yoff);
+      PetscSectionGetOffset(sGauge, supp[2 * d + 1], &goff);
+      DdwfDhop(d, PETSC_TRUE, dag, &link[goff], &ua[yoff], &fa[xoff]);
+    }
+  }
+  PetscCall(VecRestoreArray(f, &fa));
+  PetscCall(VecRestoreArray(gauge, &link));
+  PetscCall(VecRestoreArrayRead(u, &ua));
+  PetscCall(VecViewFromOptions(f, NULL, "-residual_view"));
+  PetscFunctionReturn(0);
+}
 
 static PetscErrorCode PrecOp(Mat M, Vec u, Vec f)
 {
@@ -635,8 +691,8 @@ static PetscErrorCode PrecOp(Mat M, Vec u, Vec f)
   PetscCall(MatGetDM(M, &dm));
   PetscCall(DMCreateGlobalVector(dm, &tmp));
   PetscCall(VecZeroEntries(tmp)); // There is no guarantee thise vec is zerod when pulled from the dm
-  DdwfInternal(M, u, tmp, PETSC_FALSE);
-  DdwfInternal(user->pv, tmp, f, PETSC_TRUE);
+  DdwfInternal_5DPlex(M, u, tmp, PETSC_FALSE);
+  DdwfInternal_5DPlex(user->pv, tmp, f, PETSC_TRUE);
   PetscCall(VecDestroy(&tmp));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -652,8 +708,8 @@ static PetscErrorCode PrecOpDag(Mat M, Vec u, Vec f)
   PetscCall(MatGetDM(M, &dm));
   PetscCall(DMCreateGlobalVector(dm, &tmp));
   PetscCall(VecZeroEntries(tmp)); // There is no guarantee thise vec is zerod when pulled from the dm
-  DdwfInternal(M, u, tmp, PETSC_TRUE);
-  DdwfInternal(user->pv, tmp, f, PETSC_FALSE);
+  DdwfInternal_5DPlex(M, u, tmp, PETSC_TRUE);
+  DdwfInternal_5DPlex(user->pv, tmp, f, PETSC_FALSE);
   PetscCall(VecDestroy(&tmp));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -1320,6 +1376,38 @@ static PetscErrorCode SetUpDW(DM dm, Mat *DWOperator, PetscBool isPV, PetscInt L
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+static PetscErrorCode SetUpDW_5DPlex(DM dm, Mat *DWOperator, PetscBool isPV, PetscInt Ls, PetscBool setGauge, AppCtx *user)
+{
+  Vec      u;
+  PetscInt locSize;
+
+  PetscFunctionBegin;
+  if (setGauge) PetscCall(PetscSetGauge_Grid5D(dm, GRID_LATTICE_FILE, isPV, Ls, user->fixGauge, user->transform, user->gridFile));
+  PetscCall(DMCreateLocalVector(dm, &u));
+  PetscCall(VecGetLocalSize(u, &locSize));
+  PetscCall(MatCreateShell(PETSC_COMM_WORLD, locSize, locSize, PETSC_DECIDE, PETSC_DECIDE, user, DWOperator));
+  PetscCall(MatShellSetOperation(*DWOperator, MATOP_MULT, (void (*)(void))Ddwf));
+  PetscCall(MatShellSetOperation(*DWOperator, MATOP_MULT_TRANSPOSE, (void (*)(void))DdwfDag));
+  PetscCall(VecDestroy(&u));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+static PetscErrorCode SetUpPV_5DPlex(DM dm, Mat *DWOperator, PetscBool isPV, PetscInt Ls, PetscBool setGauge, AppCtx *user)
+{
+  Vec      u;
+  PetscInt locSize;
+
+  PetscFunctionBegin;
+  if (setGauge) PetscCall(PetscSetGauge_Grid5D(dm, GRID_LATTICE_FILE, isPV, Ls, user->fixGauge, user->transform, user->gridFile));
+  PetscCall(DMCreateLocalVector(dm, &u));
+  PetscCall(VecGetLocalSize(u, &locSize));
+  PetscCall(MatCreateShell(PETSC_COMM_WORLD, locSize, locSize, PETSC_DECIDE, PETSC_DECIDE, user, DWOperator));
+  PetscCall(MatShellSetOperation(*DWOperator, MATOP_MULT, (void (*)(void))PrecOp));
+  PetscCall(MatShellSetOperation(*DWOperator, MATOP_MULT_TRANSPOSE, (void (*)(void))PrecOpDag));
+  PetscCall(VecDestroy(&u));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
 static PetscErrorCode SetUpSqrDW(DM dm, Mat *DWOperator, PetscInt Ls, AppCtx *user)
 {
   Vec      u;
@@ -1537,7 +1625,7 @@ static PetscErrorCode FormFunction(DM dm, Vec X, Vec R, void *ctx){
     AppCtx *user;
 
     PetscFunctionBegin;
-    PetscCall(DMGetApplicationContext(dm, (void*) user));
+    PetscCall(DMGetApplicationContext(dm, &user));
     PetscCall(ComputeResidual_SNESFunction(dm, X, R));
     PetscCall(SNESGetRhs(user->snes, &rhs));
     PetscCall(VecAXPY(R, -1.0, rhs));
@@ -1568,12 +1656,13 @@ int main(int argc, char **argv)
   Vec         u, f;
   Mat         M, R;
   PetscRandom r;
-  PetscInt    locSize;
+  PetscInt    locSize, dim;
   AppCtx      user;
   MPI_Comm    comm;
 
   PetscCall(PetscInitialize(&argc, &argv, NULL, help));
   PetscCall(PetscInitializeGrid(argc, argv));
+  PetscCall(SlepcInitialize(&argc, &argv, NULL, help));
   comm = PETSC_COMM_WORLD;
   PetscCall(ProcessOptions(comm, &user));
   PetscCall(CreateMesh(comm, &user, &dm));
@@ -1591,11 +1680,12 @@ int main(int argc, char **argv)
   PetscCall(VecSetRandom(u, r));
   PetscCall(PetscRandomDestroy(&r));
   PetscCall(VecZeroEntries(f));
+  PetscCall(DMGetDimension(dm, &dim));
   if (user.DWsqr) {
     PetscCall(PetscPrintf(comm, "Running squared domain wall operator.\n"));
     PetscCall(SetUpSqrDW(dm, &M, user.Ls, &user));
     PetscCall(MatSetDM(M, dm));
-  } else if (user.domainWall) {
+  } else if (user.domainWall && dim == 4) {
     PetscCall(PetscPrintf(comm, "Running standard domain wall operator.\n"));
     PetscCall(SetUpDW(dm, &M, PETSC_FALSE, user.Ls, PETSC_TRUE, &user));
     for (PetscInt s5 = 0; s5 < user.Ls; ++s5) {
@@ -1625,6 +1715,40 @@ int main(int argc, char **argv)
       PetscCall(MatDestroy(&R));
       PetscCall(DMDestroy(&cdm));
     }
+  }
+  else if (user.domainWall && dim == 5) {
+      DM pvdm;
+      EPS eps;
+      PetscCall(DMClone(dm, &pvdm));
+      PetscCall(DMCopyDisc(dm, pvdm));
+      PetscCall(SetupAuxDiscretization(pvdm, &user));
+      // This matrix does not get the PV flag since it will contain the mass terms
+      PetscCall(CreateMesh(comm, &user, &pvdm));
+      PetscCall(DMSetApplicationContext(pvdm, &user));
+      PetscCall(SetupDiscretization(pvdm, &user));
+      PetscCall(SetupAuxDiscretization(pvdm, &user));
+      PetscCall(SetUpPV_5DPlex(dm, &M, PETSC_FALSE, user.Ls, PETSC_TRUE, &user));
+      PetscCall(MatSetDM(M, dm));
+      // The dm/matshell combination that has the identity mass term needs a DM
+      // in d5 set with the identity on the edges, so give this the dw operator and
+      // Tell it that it is PV
+      PetscCall(SetUpDW_5DPlex(pvdm, &user.pv, PETSC_TRUE, user.Ls, PETSC_TRUE, &user));
+      PetscCall(MatSetDM(user.pv, pvdm));
+      PetscCall(EPSCreate(comm, &eps));
+      PetscCall(EPSSetOperators(eps, M, NULL));
+      PetscCall(EPSSetFromOptions(eps));
+      PetscCall(EPSSolve(eps));
+
+      PetscInt nconv;
+      PetscCall(EPSGetConverged(eps, &nconv));
+      //OMP_NUM_THREADS=1 ./ex2 -dm_plex_dim 5 -dm_plex_shape hypercubic -dm_view -dm_plex_box_faces 8,8,8,8,8 -Ls 8 --grid 8.8.8.8 -grid_file ${GRID_LATTICE_FILE} -run_domain_wall 1 -eps_monitor -eps_view -eps_nev 100 -eps_smallest_real > pv_eigenvalues.out
+      for (PetscInt evidx = 0; evidx < nconv; ++evidx){
+          PetscScalar real, imaginary;
+          PetscCall(EPSGetEigenvalue(eps, evidx, &imaginary, &real));
+          PetscPrintf(comm, "Eigenvalue %"PetscInt_FMT": %g + %g i\n", evidx, PetscRealPart(imaginary), PetscImaginaryPart(imaginary));
+      }
+      PetscCall(MatDestroy(&user.pv));
+      PetscCall(DMDestroy(&pvdm));
   }
   else {
 
@@ -1657,7 +1781,7 @@ int main(int argc, char **argv)
       //PetscCall(SNESSetFunction(snes, f, FormFunction, NULL));
       PetscCall(DMSNESSetFunctionLocal(dm, FormFunction, (void *) &user));
       PetscCall(DMSNESSetJacobianLocal(dm, FormJacobian, (void *) &user));
-      (&user)->snes = snes;
+      user.snes = snes;
       PetscCall(SNESSolve(snes, u, f));
     }
     PetscCall(VecDestroy(&u));
@@ -1665,11 +1789,12 @@ int main(int argc, char **argv)
   }
   PetscCall(MatDestroy(&M));
   PetscCall(DMDestroy(&dm));
-  PetscCall(PetscFinalizeGrid());
+  PetscCall(SlepcFinalize());
   PetscCall(PetscFinalize());
+
   return 0;
 }
-
+// multigrid examples  OMP_NUM_THREADS=1 ./ex2 -dm_plex_dim 4 -dm_plex_shape hypercubic -dm_view -dm_plex_box_faces 8,8,8,8 --grid 8.8.8.8 -grid_file ${GRID_LATTICE_FILE} -coarsen_wilson -snes_max_it 10 -ksp_rtol 1e-8 -pc_type mg -pc_mg_galerkin -pc_mg_adapt_interp_coarse_space eigenvector -pc_mg_adapt_interp_n 1 -pc_mg_mesp_ksp_type richardson -pc_mg_mesp_ksp_richardson_self_scale -pc_mg_mesp_ksp_max_it 100 -pc_mg_mesp_pc_type none -coarse_dm_plex_shape hypercubic -coarse_dm_plex_box_faces 4,4,4,4 -coarse_dm_plex_dim 4 -snes_monitor -ksp_monitor -mg_levels_pc_type none
 /*TEST
   build:
     requires: complex
