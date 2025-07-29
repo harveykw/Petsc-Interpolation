@@ -50,6 +50,7 @@ typedef struct {
   PetscBool      coarsen_wilson;
   DM             lsdm[16];
   SNES           snes;
+  PetscLogEvent pvdag;
 } AppCtx;
 
 PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
@@ -680,6 +681,14 @@ static PetscErrorCode DdwfInternal_5DPlex(Mat M, Vec u, Vec f, PetscBool dag)
   PetscFunctionReturn(0);
 }
 
+static PetscErrorCode Ddwf_5DPlex(Mat M, Vec u, Vec f){
+    return DdwfInternal_5DPlex(M, u, f, PETSC_FALSE);
+}
+
+static PetscErrorCode DdwfDag_5DPlex(Mat M, Vec u, Vec f){
+    return DdwfInternal_5DPlex(M, u, f, PETSC_TRUE);
+}
+
 static PetscErrorCode PrecOp(Mat M, Vec u, Vec f)
 {
   Vec     tmp;
@@ -687,12 +696,15 @@ static PetscErrorCode PrecOp(Mat M, Vec u, Vec f)
   AppCtx *user;
 
   PetscFunctionBegin;
+
   PetscCall(MatShellGetContext(M, &user));
   PetscCall(MatGetDM(M, &dm));
   PetscCall(DMCreateGlobalVector(dm, &tmp));
   PetscCall(VecZeroEntries(tmp)); // There is no guarantee thise vec is zerod when pulled from the dm
+  PetscCall(PetscLogEventBegin(user->pvdag, 0,0,0,0));
   DdwfInternal_5DPlex(M, u, tmp, PETSC_FALSE);
   DdwfInternal_5DPlex(user->pv, tmp, f, PETSC_TRUE);
+  PetscCall(PetscLogEventEnd(user->pvdag, 0,0,0,0));
   PetscCall(VecDestroy(&tmp));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -701,6 +713,7 @@ static PetscErrorCode PrecOpDag(Mat M, Vec u, Vec f)
 {
   Vec     tmp;
   DM      dm;
+  PetscLogStage stage;
   AppCtx *user;
 
   PetscFunctionBegin;
@@ -717,7 +730,7 @@ static PetscErrorCode PrecOpDag(Mat M, Vec u, Vec f)
 static PetscErrorCode PrintTraversal(DM dm)
 {
   MPI_Comm comm;
-  PetscInt vStart, vEnd;
+  PetscInt vStart, vEnd,vcr;
 
   PetscFunctionBeginUser;
   PetscCall(PetscObjectGetComm((PetscObject)dm, &comm));
@@ -1386,8 +1399,8 @@ static PetscErrorCode SetUpDW_5DPlex(DM dm, Mat *DWOperator, PetscBool isPV, Pet
   PetscCall(DMCreateLocalVector(dm, &u));
   PetscCall(VecGetLocalSize(u, &locSize));
   PetscCall(MatCreateShell(PETSC_COMM_WORLD, locSize, locSize, PETSC_DECIDE, PETSC_DECIDE, user, DWOperator));
-  PetscCall(MatShellSetOperation(*DWOperator, MATOP_MULT, (void (*)(void))Ddwf));
-  PetscCall(MatShellSetOperation(*DWOperator, MATOP_MULT_TRANSPOSE, (void (*)(void))DdwfDag));
+  PetscCall(MatShellSetOperation(*DWOperator, MATOP_MULT, (void (*)(void))Ddwf_5DPlex));
+  PetscCall(MatShellSetOperation(*DWOperator, MATOP_MULT_TRANSPOSE, (void (*)(void))DdwfDag_5DPlex));
   PetscCall(VecDestroy(&u));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -1719,21 +1732,31 @@ int main(int argc, char **argv)
   else if (user.domainWall && dim == 5) {
       DM pvdm;
       EPS eps;
-      PetscCall(DMClone(dm, &pvdm));
-      PetscCall(DMCopyDisc(dm, pvdm));
-      PetscCall(SetupAuxDiscretization(pvdm, &user));
-      // This matrix does not get the PV flag since it will contain the mass terms
-      PetscCall(CreateMesh(comm, &user, &pvdm));
-      PetscCall(DMSetApplicationContext(pvdm, &user));
-      PetscCall(SetupDiscretization(pvdm, &user));
-      PetscCall(SetupAuxDiscretization(pvdm, &user));
-      PetscCall(SetUpPV_5DPlex(dm, &M, PETSC_FALSE, user.Ls, PETSC_TRUE, &user));
-      PetscCall(MatSetDM(M, dm));
-      // The dm/matshell combination that has the identity mass term needs a DM
-      // in d5 set with the identity on the edges, so give this the dw operator and
-      // Tell it that it is PV
-      PetscCall(SetUpDW_5DPlex(pvdm, &user.pv, PETSC_TRUE, user.Ls, PETSC_TRUE, &user));
-      PetscCall(MatSetDM(user.pv, pvdm));
+
+      if (user.usePV){
+        PetscCall(DMClone(dm, &pvdm));
+        PetscCall(DMCopyDisc(dm, pvdm));
+        PetscCall(SetupAuxDiscretization(pvdm, &user));
+        // This matrix does not get the PV flag since it will contain the mass terms
+        PetscCall(CreateMesh(comm, &user, &pvdm));
+        PetscCall(DMSetApplicationContext(pvdm, &user));
+        PetscCall(SetupDiscretization(pvdm, &user));
+        PetscCall(SetupAuxDiscretization(pvdm, &user));
+        PetscCall(SetUpPV_5DPlex(dm, &M, PETSC_FALSE, user.Ls, PETSC_TRUE, &user));
+        PetscCall(MatSetDM(M, dm));
+        // The dm/matshell combination that has the identity mass term needs a DM
+        // in d5 set with the identity on the edges, so give this the dw operator and
+        // Tell it that it is PV
+        PetscCall(SetUpDW_5DPlex(pvdm, &user.pv, PETSC_TRUE, user.Ls, PETSC_TRUE, &user));
+        PetscCall(MatSetDM(user.pv, pvdm));
+      } else{
+          PetscCall(SetUpDW_5DPlex(dm, &M, PETSC_FALSE, user.Ls, PETSC_TRUE, &user));
+          PetscCall(MatSetDM(M, dm));
+      }
+      // Register event for loggin inside the preconditioned operator for independent MatMult countings separate from SLEPc's orthogonalization
+      PetscClassId id;
+      PetscCall(PetscClassIdRegister("Ddwf", &id));
+      PetscCall(PetscLogEventRegister("PvDagDdwf", id, &user.pvdag));
       PetscCall(EPSCreate(comm, &eps));
       PetscCall(EPSSetOperators(eps, M, NULL));
       PetscCall(EPSSetFromOptions(eps));
@@ -1747,8 +1770,10 @@ int main(int argc, char **argv)
           PetscCall(EPSGetEigenvalue(eps, evidx, &imaginary, &real));
           PetscPrintf(comm, "Eigenvalue %"PetscInt_FMT": %g + %g i\n", evidx, PetscRealPart(imaginary), PetscImaginaryPart(imaginary));
       }
-      PetscCall(MatDestroy(&user.pv));
-      PetscCall(DMDestroy(&pvdm));
+      if (user.usePV){
+        PetscCall(MatDestroy(&user.pv));
+        PetscCall(DMDestroy(&pvdm));
+      }
   }
   else {
 
