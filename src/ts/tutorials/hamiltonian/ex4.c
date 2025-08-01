@@ -172,6 +172,7 @@ typedef struct {
   EMType       em;           // Type of electrostatic model
   SNES         snes;         // EM solver
   DM           dmMom;        // The DM for moment fields
+  TS           tsMom;        // The TS for moment fields
   DM           dmN;          // The DM for number density fields
   IS           isN;          // The IS mapping dmN into dmMom
   Mat          MN;           // The finite element mass matrix for number density
@@ -213,8 +214,10 @@ typedef struct {
   PetscInt     checkVRes;    // Flag to check/output velocity residuals for nightly tests
   PetscBool    checkLandau;  // Check the Landau damping result
   EmaxCtx      emaxCtx;      // Information for fit to decay profile
+  PetscReal    C;            // The coefficient for Landau damping
   PetscReal    gamma;        // The damping rate for Landau damping
   PetscReal    omega;        // The perturbed oscillation frequency for Landau damping
+  PetscReal    phi;          // The phase shift for Landau damping
 
   PetscLogEvent RhsXEvent, RhsVEvent, ESolveEvent, ETabEvent;
 } AppCtx;
@@ -267,6 +270,7 @@ static PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
   options->em                     = EM_COULOMB;
   options->snes                   = NULL;
   options->dmMom                  = NULL;
+  options->tsMom                  = NULL;
   options->dmN                    = NULL;
   options->MN                     = NULL;
   options->dmP                    = NULL;
@@ -287,6 +291,7 @@ static PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
   options->checkLandau            = PETSC_FALSE;
   options->emaxCtx.s              = 50;
   options->emaxCtx.per            = 100;
+  options->C                      = -1.;
 
   PetscOptionsBegin(comm, "", "Landau Damping and Two Stream options", "DMSWARM");
   PetscCall(PetscOptionsBool("-error", "Flag to print the error", __FILE__, options->error, &options->error, NULL));
@@ -339,7 +344,7 @@ static PetscErrorCode SetupContext(DM dm, DM sw, AppCtx *user)
     } else {
       PetscCall(PetscDrawOpenNull(comm, &draw));
     }
-    PetscCall(PetscDrawLGCreate(draw, 1, &user->drawlgE));
+    PetscCall(PetscDrawLGCreate(draw, 2, &user->drawlgE));
     PetscCall(PetscDrawDestroy(&draw));
     PetscCall(PetscDrawLGGetAxis(user->drawlgE, &axis));
     PetscCall(PetscDrawAxisSetLabels(axis, "Max Electric Field", "time", "E_max"));
@@ -637,6 +642,11 @@ static void f0_grad_phi2(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscI
   for (PetscInt d = 0; d < dim; ++d) f0[0] += PetscSqr(u_x[uOff_x[0] + d * dim + d]);
 }
 
+static PetscReal ComputeEmax(PetscReal t, PetscReal C, PetscReal gamma, PetscReal omega, PetscReal phi)
+{
+  return C * PetscExpReal(-gamma * t) * PetscAbsReal(PetscCosReal(omega * t - phi));
+}
+
 // Our model is E_max(t) = C e^{-gamma t} |cos(omega t - phi)|
 static PetscErrorCode ComputeEmaxResidual(Tao tao, Vec x, Vec res, void *user)
 {
@@ -653,7 +663,8 @@ static PetscErrorCode ComputeEmaxResidual(Tao tao, Vec x, Vec res, void *user)
   omega = PetscRealPart(a[2]);
   phi   = PetscRealPart(a[3]);
   PetscCall(VecRestoreArrayRead(x, &a));
-  for (PetscInt i = ctx->s; i < ctx->e; ++i) F[i - ctx->s] = PetscPowReal(10., ctx->Emax[i]) - C * PetscExpReal(-gamma * ctx->t[i]) * PetscAbsReal(PetscCosReal(omega * ctx->t[i] - phi));
+  for (PetscInt i = ctx->s; i < ctx->e; ++i) F[i - ctx->s] = PetscPowReal(10., ctx->Emax[i * 2 + 0]) - ComputeEmax(ctx->t[i * 2 + 0], C, gamma, omega, phi);
+
   PetscCall(VecRestoreArray(res, &F));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -676,7 +687,7 @@ static PetscErrorCode ComputeEmaxJacobian(Tao tao, Vec x, Mat J, Mat Jpre, void 
   PetscCall(VecRestoreArrayRead(x, &a));
   PetscCall(MatDenseGetArray(J, &jac));
   for (PetscInt i = 0; i < n; ++i) {
-    const PetscInt k = i + ctx->s;
+    const PetscInt k = (i + ctx->s) * 2 + 0;
 
     jac[i * 4 + 0] = -PetscExpReal(-gamma * ctx->t[k]) * PetscAbsReal(PetscCosReal(omega * ctx->t[k] - phi));
     jac[i * 4 + 1] = C * ctx->t[k] * PetscExpReal(-gamma * ctx->t[k]) * PetscAbsReal(PetscCosReal(omega * ctx->t[k] - phi));
@@ -685,6 +696,11 @@ static PetscErrorCode ComputeEmaxJacobian(Tao tao, Vec x, Mat J, Mat Jpre, void 
   }
   PetscCall(MatDenseRestoreArray(J, &jac));
   PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+static PetscReal ComputeLogEmax(PetscReal t, PetscReal C, PetscReal gamma, PetscReal omega, PetscReal phi)
+{
+  return (PetscLog10Real(C) - gamma * t * PetscLog10Real(PETSC_E) + PetscLog10Real(PetscAbsReal(PetscCosReal(omega * t - phi))));
 }
 
 // Our model is log_10 E_max(t) = log_10 C - gamma t log_10 e + log_10 |cos(omega t - phi)|
@@ -708,7 +724,7 @@ static PetscErrorCode ComputeLogEmaxResidual(Tao tao, Vec x, Vec res, void *user
       F[i - ctx->s] = 1e10;
       continue;
     }
-    F[i - ctx->s] = ctx->Emax[i] - (PetscLog10Real(C) - gamma * ctx->t[i] * PetscLog10Real(PETSC_E) + PetscLog10Real(PetscAbsReal(PetscCosReal(omega * ctx->t[i] - phi))));
+    F[i - ctx->s] = ctx->Emax[i * 2 + 0] - ComputeLogEmax(ctx->t[i * 2 + 0], C, gamma, omega, phi);
   }
   PetscCall(VecRestoreArray(res, &F));
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -731,7 +747,7 @@ static PetscErrorCode ComputeLogEmaxJacobian(Tao tao, Vec x, Mat J, Mat Jpre, vo
   PetscCall(VecRestoreArrayRead(x, &a));
   PetscCall(MatDenseGetArray(J, &jac));
   for (PetscInt i = 0; i < n; ++i) {
-    const PetscInt k = i + ctx->s;
+    const PetscInt k = (i + ctx->s) * 2 + 0;
 
     jac[0 * n + i] = -1. / (PetscLog10Real(PETSC_E) * C);
     jac[1 * n + i] = ctx->t[k] * PetscLog10Real(PETSC_E);
@@ -748,6 +764,7 @@ static PetscErrorCode MonitorEField(TS ts, PetscInt step, PetscReal t, Vec U, vo
   AppCtx     *user = (AppCtx *)ctx;
   DM          sw;
   PetscScalar intESq;
+  PetscReal   xEmax[2], yEmax[2];
   PetscReal  *E, *x, *weight;
   PetscReal   Enorm = 0., lgEnorm, lgEmax, sum = 0., Emax = 0., chargesum = 0.;
   PetscReal   pmoments[4]; /* \int f, \int v f, \int v^2 f */
@@ -795,7 +812,11 @@ static PetscErrorCode MonitorEField(TS ts, PetscInt step, PetscReal t, Vec U, vo
   PetscCall(DMSwarmRestoreField(sw, "w_q", NULL, NULL, (void **)&weight));
   PetscCall(DMSwarmRestoreField(sw, "E_field", NULL, NULL, (void **)&E));
   PetscCall(DMSwarmRestoreField(sw, "species", NULL, NULL, (void **)&species));
-  PetscCall(PetscDrawLGAddPoint(user->drawlgE, &t, &lgEmax));
+  xEmax[0] = t;
+  yEmax[0] = lgEmax;
+  xEmax[1] = t;
+  yEmax[1] = user->C < 0. ? lgEmax : ComputeLogEmax(t, user->C, user->gamma, user->omega, user->phi);
+  PetscCall(PetscDrawLGAddPoint(user->drawlgE, xEmax, yEmax));
   if (user->efield_monitor == E_MONITOR_FULL) {
     PetscDraw draw;
 
@@ -809,7 +830,7 @@ static PetscErrorCode MonitorEField(TS ts, PetscInt step, PetscReal t, Vec U, vo
   }
 
   // Compute decay rate and frequency
-  PetscCall(PetscDrawLGGetData(user->drawlgE, NULL, &user->emaxCtx.e, &user->emaxCtx.t, &user->emaxCtx.Emax));
+  PetscCall(PetscDrawLGGetData(user->drawlgE, NULL, &user->emaxCtx.e, &user->emaxCtx.t, (const PetscReal **)&user->emaxCtx.Emax));
   if (!rank && !(user->emaxCtx.e % user->emaxCtx.per)) {
     Tao          tao;
     Mat          J;
@@ -841,13 +862,13 @@ static PetscErrorCode MonitorEField(TS ts, PetscInt step, PetscReal t, Vec U, vo
       PetscCall(PetscPrintf(PETSC_COMM_SELF, "t = ["));
       for (PetscInt i = 0; i < user->emaxCtx.e; ++i) {
         if (i > 0) PetscCall(PetscPrintf(PETSC_COMM_SELF, ", "));
-        PetscCall(PetscPrintf(PETSC_COMM_SELF, "%g", user->emaxCtx.t[i]));
+        PetscCall(PetscPrintf(PETSC_COMM_SELF, "%g", user->emaxCtx.t[i * 2 + 0]));
       }
       PetscCall(PetscPrintf(PETSC_COMM_SELF, "]\n"));
       PetscCall(PetscPrintf(PETSC_COMM_SELF, "Emax = ["));
       for (PetscInt i = 0; i < user->emaxCtx.e; ++i) {
         if (i > 0) PetscCall(PetscPrintf(PETSC_COMM_SELF, ", "));
-        PetscCall(PetscPrintf(PETSC_COMM_SELF, "%g", user->emaxCtx.Emax[i]));
+        PetscCall(PetscPrintf(PETSC_COMM_SELF, "%g", user->emaxCtx.Emax[i * 2 + 0]));
       }
       PetscCall(PetscPrintf(PETSC_COMM_SELF, "]\n"));
     }
@@ -856,8 +877,10 @@ static PetscErrorCode MonitorEField(TS ts, PetscInt step, PetscReal t, Vec U, vo
     char          title[PETSC_MAX_PATH_LEN];
 
     PetscCall(VecGetArray(x, &a));
+    user->C     = a[0];
     user->gamma = a[1];
     user->omega = a[2];
+    user->phi   = a[3];
     if (user->efield_monitor == E_MONITOR_FULL) {
       PetscCall(PetscPrintf(PETSC_COMM_SELF, "Emax Fit: gamma %g omega %g C %g phi %g\n", a[1], a[2], a[0], a[3]));
       PetscCall(PetscDrawLGGetDraw(user->drawlgE, &draw));
@@ -869,6 +892,8 @@ static PetscErrorCode MonitorEField(TS ts, PetscInt step, PetscReal t, Vec U, vo
     PetscCall(VecRestoreArray(x, &a));
     PetscCall(VecDestroy(&x));
     PetscCall(TaoDestroy(&tao));
+    // Rewrite the line graph
+    for (PetscInt i = 0; i < ectx.e; ++i) ectx.Emax[i * 2 + 1] = ComputeLogEmax(ectx.t[i * 2 + 1], user->C, user->gamma, user->omega, user->phi);
   }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -914,8 +939,8 @@ static PetscErrorCode ComputeMomentFields(TS ts)
 {
   AppCtx   *user;
   DM        sw;
-  KSP       ksp;
-  Mat       M_p, D_p;
+  KSP       ksp, kspE;
+  Mat       M_p, D_p, M_pe, D_pe;
   Vec       f, v, E, tmpMom;
   Vec       m, mold, mfluxold, mres, n, nrhs, nflux, nres, p, prhs, pflux, pres, e, erhs, eflux, eres;
   PetscReal dt, t;
@@ -932,6 +957,8 @@ static PetscErrorCode ComputeMomentFields(TS ts)
   // TODO In higher dimensions, we will have to create different M_p and D_p for each field
   PetscCall(DMCreateMassMatrix(sw, user->dmN, &M_p));
   PetscCall(DMCreateGradientMatrix(sw, user->dmN, &D_p));
+  PetscCall(DMCreateMassMatrix(sw, user->dmE, &M_pe));
+  PetscCall(DMCreateGradientMatrix(sw, user->dmE, &D_pe));
   PetscCall(DMSwarmCreateGlobalVectorFromField(sw, "w_q", &f));
   PetscCall(DMSwarmCreateGlobalVectorFromField(sw, "velocity", &v));
   PetscCall(DMSwarmCreateGlobalVectorFromField(sw, "E_field", &E));
@@ -965,18 +992,18 @@ static PetscErrorCode ComputeMomentFields(TS ts)
   PetscCall(MatMultTranspose(D_p, tmpMom, nflux));
 
   PetscCall(VecPointwiseMult(tmpMom, tmpMom, v));
-  PetscCall(MatMultTranspose(M_p, tmpMom, erhs));
+  PetscCall(MatMultTranspose(M_pe, tmpMom, erhs));
   PetscCall(MatMultTranspose(D_p, tmpMom, pflux));
 
   PetscCall(VecPointwiseMult(tmpMom, tmpMom, v));
-  PetscCall(MatMultTranspose(D_p, tmpMom, eflux));
+  PetscCall(MatMultTranspose(D_pe, tmpMom, eflux));
 
   PetscCall(VecPointwiseMult(tmpMom, f, E));
   PetscCall(MatMultTransposeAdd(M_p, tmpMom, pflux, pflux));
 
   PetscCall(VecPointwiseMult(tmpMom, v, E));
   PetscCall(VecScale(tmpMom, 2.));
-  PetscCall(MatMultTransposeAdd(M_p, tmpMom, eflux, eflux));
+  PetscCall(MatMultTransposeAdd(M_pe, tmpMom, eflux, eflux));
 
   PetscCall(VecDestroy(&tmpMom));
   PetscCall(DMSwarmDestroyGlobalVectorFromField(sw, "velocity", &v));
@@ -985,6 +1012,8 @@ static PetscErrorCode ComputeMomentFields(TS ts)
 
   PetscCall(MatDestroy(&M_p));
   PetscCall(MatDestroy(&D_p));
+  PetscCall(MatDestroy(&M_pe));
+  PetscCall(MatDestroy(&D_pe));
 
   PetscCall(KSPCreate(PetscObjectComm((PetscObject)sw), &ksp));
   PetscCall(KSPSetOptionsPrefix(ksp, "mom_proj_"));
@@ -994,10 +1023,13 @@ static PetscErrorCode ComputeMomentFields(TS ts)
   PetscCall(KSPSetOperators(ksp, user->MP, user->MP));
   PetscCall(KSPSetFromOptions(ksp));
   PetscCall(KSPSolve(ksp, prhs, p));
-  PetscCall(KSPSetOperators(ksp, user->ME, user->ME));
-  PetscCall(KSPSetFromOptions(ksp));
-  PetscCall(KSPSolve(ksp, erhs, e));
   PetscCall(KSPDestroy(&ksp));
+  PetscCall(KSPCreate(PetscObjectComm((PetscObject)sw), &kspE));
+  PetscCall(KSPSetOptionsPrefix(kspE, "mom_proj_"));
+  PetscCall(KSPSetOperators(kspE, user->ME, user->ME));
+  PetscCall(KSPSetFromOptions(kspE));
+  PetscCall(KSPSolve(kspE, erhs, e));
+  PetscCall(KSPDestroy(&kspE));
   PetscCall(DMRestoreGlobalVector(user->dmN, &nrhs));
   PetscCall(DMRestoreGlobalVector(user->dmP, &prhs));
   PetscCall(DMRestoreGlobalVector(user->dmE, &erhs));
@@ -1593,66 +1625,86 @@ static PetscErrorCode CreatePoisson(DM dm, AppCtx *user)
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
-// Conservation of mass (m = 1.0)
-// n_t + 1/ m p_x = 0
+// Conservation of mass (m = 1)
+// n_t + 1/ m div p = 0
 static void f0_mass(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar f0[])
 {
-  for (PetscInt d = 0; d < dim; ++d) f0[0] += u_t[uOff[0]] + u_x[uOff_x[1] + d * dim + d];
+  f0[0] += u_t[uOff[0]];
+  for (PetscInt d = 0; d < dim; ++d) f0[0] += u_x[uOff_x[1] + d * dim + d];
+}
+static void f0_mass_exp(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar f0[])
+{
+  for (PetscInt d = 0; d < dim; ++d) f0[0] -= u_x[uOff_x[1] + d * dim + d];
 }
 
 // Conservation of momentum (m = 1, e = 1)
-// p_t + (u p)_x = -pr_x + e n E
-// p_t + (div u) p + u . grad p = -pr_x + e n E
-// p_t + (div p) p / n - (p . grad n) p / n^2 + p / n . grad p = -pr_x + e n E
+// p_t + div \tau - e n (E + u \times B)
+// p_t + div \tau - e (n E + 1 / m p \times B)
+// IN 1D: p_t + div Tr \tau - e (n E + 1 / m p \times B)
 static void f0_momentum(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar f0[])
 {
   const PetscScalar n = u[uOff[0]];
 
   for (PetscInt d = 0; d < dim; ++d) {
-    PetscReal divp = 0.;
+    const PetscScalar E = a[d];
 
     f0[d] += u_t[uOff[1] + d];
-    for (PetscInt e = 0; e < dim; ++e) {
-      f0[d] += u[uOff[1] + e] * u_x[uOff_x[1] + d * dim + e] / n;                    // p / n . grad p
-      f0[d] -= (u[uOff[1] + e] * u_x[uOff_x[0] + e]) * u[uOff[1] + d] / PetscSqr(n); // -(p . grad n) p / n^2
-      divp += u_x[uOff_x[1] + e * dim + e];
-    }
-    f0[d] += divp * u[uOff[1] + d] / n; // (div p) p / n
-    f0[d] += u_x[uOff_x[2] + d];        // pr_x
-    f0[d] -= n * a[d];                  // -e n E
+    for (PetscInt e = 0; e < dim; ++e) f0[d] += u_x[uOff_x[2] + (e * dim + d) * dim + e];
+    f0[d] -= n * E;
+  }
+}
+static void f0_momentum_exp(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar f0[])
+{
+  const PetscScalar n = u[uOff[0]];
+
+  for (PetscInt d = 0; d < dim; ++d) {
+    const PetscScalar E = a[d];
+
+    for (PetscInt e = 0; e < dim; ++e) f0[d] -= u_x[uOff_x[2] + (e * dim + d) * dim + e];
+    f0[d] += n * E;
   }
 }
 
-// Conservation of energy
-// pr_t + (u pr)_x = -3 pr u_x - q_x
-// pr_t + (div u) pr + u . grad pr = -3 pr (div u) - q_x
-// pr_t + 4 (div u) pr + u . grad pr = -q_x
-// pr_t + 4 div p pr / n - 4 (p . grad n) pr / n^2 + p . grad pr / n = -q_x
+// Conservation of energy (m = 1, e = 1)
+// Tr \tau_t + 2 div Q - 2 e n u \cdot E
+// Tr \tau_t + 2 div Q - 2 e / m p \cdot E
 static void f0_energy(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar f0[])
 {
-  const PetscScalar n    = u[uOff[0]];
-  const PetscScalar pr   = u[uOff[2]];
-  PetscReal         divp = 0.;
-
   f0[0] += u_t[uOff[2]];
   for (PetscInt d = 0; d < dim; ++d) {
-    f0[0] += u[uOff[1] + d] * u_x[uOff_x[2] + d] / n;                     // p . grad pr / n
-    f0[0] -= 4. * u[uOff[1] + d] * u_x[uOff_x[0] + d] * pr / PetscSqr(n); // -4 (p . grad n) pr / n^2
-    divp += u_x[uOff_x[1] + d * dim + d];
+    const PetscScalar p = u[uOff[1] + d];
+    const PetscScalar E = a[d];
+
+    f0[0] -= 2. * p * E;
   }
-  f0[0] += 4. * divp * pr / n; // 4 div p pr / n
+}
+static void f0_energy_exp(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar f0[])
+{
+  for (PetscInt d = 0; d < dim; ++d) {
+    const PetscScalar p = u[uOff[1] + d];
+    const PetscScalar E = a[d];
+
+    f0[0] += 2. * p * E;
+  }
 }
 
 static PetscErrorCode SetupMomentProblem(DM dm, AppCtx *ctx)
 {
-  PetscDS ds;
+  PetscDS       ds;
+  PetscWeakForm wf;
 
   PetscFunctionBegin;
   PetscCall(DMGetDS(dm, &ds));
-  PetscCall(PetscDSSetResidual(ds, 0, f0_mass, NULL));
-  PetscCall(PetscDSSetResidual(ds, 1, f0_momentum, NULL));
-  PetscCall(PetscDSSetResidual(ds, 2, f0_energy, NULL));
-  //PetscCall(PetscDSSetJacobian(ds, 0, 0, g0_mass_uu, NULL, NULL, NULL));
+  PetscCall(PetscDSGetWeakForm(ds, &wf));
+#if 0
+  PetscCall(PetscWeakFormSetIndexResidual(wf, NULL, 0, 0, 100, 0, f0_mass_exp, 0, NULL));
+  PetscCall(PetscWeakFormSetIndexResidual(wf, NULL, 0, 1, 100, 0, f0_momentum_exp, 0, NULL));
+  PetscCall(PetscWeakFormSetIndexResidual(wf, NULL, 0, 2, 100, 0, f0_energy_exp, 0, NULL));
+#else
+  PetscCall(PetscWeakFormSetIndexResidual(wf, NULL, 0, 0, 0, 0, f0_mass, 0, NULL));
+  PetscCall(PetscWeakFormSetIndexResidual(wf, NULL, 0, 1, 0, 0, f0_momentum, 0, NULL));
+  PetscCall(PetscWeakFormSetIndexResidual(wf, NULL, 0, 2, 0, 0, f0_energy, 0, NULL));
+#endif
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -1665,18 +1717,19 @@ static PetscErrorCode CreateMomentFields(DM odm, AppCtx *user)
 
   PetscFunctionBeginUser;
   PetscCall(DMClone(odm, &dm));
+  PetscCall(PetscObjectSetOptionsPrefix((PetscObject)dm, "mom_"));
   PetscCall(DMGetDimension(dm, &dim));
   PetscCall(DMPlexGetHeightStratum(dm, 0, &cStart, NULL));
   PetscCall(DMPlexGetCellType(dm, cStart, &ct));
-  PetscCall(PetscFECreateByCell(PETSC_COMM_SELF, dim, 1, ct, NULL, PETSC_DETERMINE, &fe));
+  PetscCall(PetscFECreateByCell(PETSC_COMM_SELF, dim, 1, ct, "n_", PETSC_DETERMINE, &fe));
   PetscCall(PetscObjectSetName((PetscObject)fe, "number density"));
   PetscCall(DMSetField(dm, 0, NULL, (PetscObject)fe));
   PetscCall(PetscFEDestroy(&fe));
-  PetscCall(PetscFECreateByCell(PETSC_COMM_SELF, dim, dim, ct, NULL, PETSC_DETERMINE, &fe));
+  PetscCall(PetscFECreateByCell(PETSC_COMM_SELF, dim, dim, ct, "p_", PETSC_DETERMINE, &fe));
   PetscCall(PetscObjectSetName((PetscObject)fe, "momentum density"));
   PetscCall(DMSetField(dm, 1, NULL, (PetscObject)fe));
   PetscCall(PetscFEDestroy(&fe));
-  PetscCall(PetscFECreateByCell(PETSC_COMM_SELF, dim, 1, ct, NULL, PETSC_DETERMINE, &fe));
+  PetscCall(PetscFECreateByCell(PETSC_COMM_SELF, dim, 1, ct, "e_", PETSC_DETERMINE, &fe));
   PetscCall(PetscObjectSetName((PetscObject)fe, "energy density"));
   PetscCall(DMSetField(dm, 2, NULL, (PetscObject)fe));
   PetscCall(PetscFEDestroy(&fe));
@@ -1694,6 +1747,31 @@ static PetscErrorCode CreateMomentFields(DM odm, AppCtx *user)
   field = 2;
   PetscCall(DMCreateSubDM(user->dmMom, 1, &field, &user->isE, &user->dmE));
   PetscCall(DMCreateMassMatrix(user->dmE, user->dmE, &user->ME));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+static PetscErrorCode CreateMomentSolver(DM dm, TS *ts, AppCtx *user)
+{
+  PetscBool   explicit = PETSC_FALSE, lumped = PETSC_FALSE;
+  const char *prefix;
+
+  PetscFunctionBeginUser;
+  PetscCall(TSCreate(PETSC_COMM_WORLD, ts));
+  PetscCall(PetscObjectGetOptionsPrefix((PetscObject)dm, &prefix));
+  PetscCall(PetscObjectSetOptionsPrefix((PetscObject)*ts, prefix));
+  PetscCall(TSSetDM(*ts, dm));
+  PetscCall(DMTSSetBoundaryLocal(dm, DMPlexTSComputeBoundary, user));
+  if (explicit) {
+    PetscCall(DMTSSetRHSFunctionLocal(dm, DMPlexTSComputeRHSFunctionFEM, user));
+    if (lumped) PetscCall(DMTSCreateRHSMassMatrixLumped(dm));
+    else PetscCall(DMTSCreateRHSMassMatrix(dm));
+  } else {
+    PetscCall(DMTSSetIFunctionLocal(dm, DMPlexTSComputeIFunctionFEM, user));
+    PetscCall(DMTSSetIJacobianLocal(dm, DMPlexTSComputeIJacobianFEM, user));
+  }
+  PetscCall(TSSetMaxTime(*ts, 1.0));
+  PetscCall(TSSetExactFinalTime(*ts, TS_EXACTFINALTIME_MATCHSTEP));
+  PetscCall(TSSetFromOptions(*ts));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -3009,6 +3087,7 @@ int main(int argc, char **argv)
   PetscCall(CreateMesh(PETSC_COMM_WORLD, &user, &dm));
   PetscCall(CreatePoisson(dm, &user));
   PetscCall(CreateMomentFields(dm, &user));
+  PetscCall(CreateMomentSolver(dm, &user.tsMom, &user));
   PetscCall(CreateSwarm(dm, &user, &sw));
   PetscCall(SetupParameters(PETSC_COMM_WORLD, &user));
   PetscCall(InitializeConstants(sw, &user));
@@ -3065,6 +3144,7 @@ int main(int argc, char **argv)
   PetscCall(ISDestroy(&user.isE));
   PetscCall(MatDestroy(&user.ME));
   PetscCall(DMDestroy(&user.dmMom));
+  PetscCall(TSDestroy(&user.tsMom));
   PetscCall(DMDestroy(&user.dmPot));
   PetscCall(ISDestroy(&user.isPot));
   PetscCall(MatDestroy(&user.M));
