@@ -176,6 +176,8 @@ typedef struct {
   DM           dmN;          // The DM for number density fields
   IS           isN;          // The IS mapping dmN into dmMom
   Mat          MN;           // The finite element mass matrix for number density
+  Mat          IN;           // The finite element interpolation matrix for number density into charge
+  Vec          INscale;      // The finite element interpolation scale for number density into charge
   DM           dmP;          // The DM for momentum density fields
   IS           isP;          // The IS mapping dmP into dmMom
   Mat          MP;           // The finite element mass matrix for momentum density
@@ -935,7 +937,7 @@ static PetscErrorCode zero(PetscInt dim, PetscReal time, const PetscReal x[], Pe
   Projection works fpr swarms
     Fields are FE from the CellDM, and aux fields are the swarm fields
 */
-static PetscErrorCode ComputeMomentFields(TS ts)
+static PetscErrorCode ComputeMomentFields_Swarm(TS ts)
 {
   AppCtx   *user;
   DM        sw;
@@ -1044,6 +1046,9 @@ static PetscErrorCode ComputeMomentFields(TS ts)
   PetscCall(VecISCopy(m, user->isE, SCATTER_FORWARD, e));
   PetscCall(DMGetNamedGlobalVector(user->dmMom, "mold", &mold));
   PetscCall(DMGetNamedGlobalVector(user->dmMom, "mfluxold", &mfluxold));
+  PetscCall(DMRestoreNamedGlobalVector(user->dmN, "n", &n));
+  PetscCall(DMRestoreNamedGlobalVector(user->dmP, "p", &p));
+  PetscCall(DMRestoreNamedGlobalVector(user->dmE, "e", &e));
   if (!Nts) goto end;
 
   // e = \Tr{\tau}
@@ -1081,6 +1086,36 @@ static PetscErrorCode ComputeMomentFields(TS ts)
     PetscCall(PetscDrawSave(draw));
   }
 
+  if (1) {
+    Vec      mnew;
+    PetscInt k;
+
+    PetscCall(DMGetGlobalVector(user->dmMom, &mnew));
+    PetscCall(VecCopy(mold, mnew));
+    PetscCall(TSGetMaxSteps(user->tsMom, &k));
+    PetscCall(TSSetTimeStep(user->tsMom, dt));
+    PetscCall(TSSetMaxSteps(user->tsMom, k + 1));
+    PetscCall(TSSolve(user->tsMom, mnew));
+
+    PetscCall(VecAXPY(mnew, -1, m));
+    PetscCall(DMGetNamedGlobalVector(user->dmN, "nres", &nres));
+    PetscCall(DMGetNamedGlobalVector(user->dmP, "pres", &pres));
+    PetscCall(DMGetNamedGlobalVector(user->dmE, "eres", &eres));
+    PetscCall(VecISCopy(mnew, user->isN, SCATTER_REVERSE, nres));
+    PetscCall(VecISCopy(mnew, user->isP, SCATTER_REVERSE, pres));
+    PetscCall(VecISCopy(mnew, user->isE, SCATTER_REVERSE, eres));
+    PetscCall(VecNorm(nres, NORM_2, &res[0]));
+    PetscCall(VecNorm(pres, NORM_2, &res[1]));
+    PetscCall(VecNorm(eres, NORM_2, &res[2]));
+    PetscCall(PetscPrintf(PetscObjectComm((PetscObject)sw), "New Mass Residual: %g\n", (double)res[0]));
+    PetscCall(PetscPrintf(PetscObjectComm((PetscObject)sw), "New Momentum Residual: %g\n", (double)res[1]));
+    PetscCall(PetscPrintf(PetscObjectComm((PetscObject)sw), "New Energy Residual: %g\n", (double)res[2]));
+    PetscCall(DMRestoreNamedGlobalVector(user->dmN, "nres", &nres));
+    PetscCall(DMRestoreNamedGlobalVector(user->dmP, "pres", &pres));
+    PetscCall(DMRestoreNamedGlobalVector(user->dmE, "eres", &eres));
+
+    PetscCall(DMRestoreGlobalVector(user->dmMom, &mnew));
+  }
 end:
   PetscCall(VecCopy(m, mold));
   PetscCall(DMRestoreGlobalVector(user->dmMom, &m));
@@ -1089,14 +1124,38 @@ end:
   PetscCall(VecISCopy(mfluxold, user->isP, SCATTER_FORWARD, pflux));
   PetscCall(VecISCopy(mfluxold, user->isE, SCATTER_FORWARD, eflux));
   PetscCall(DMRestoreNamedGlobalVector(user->dmMom, "mfluxold", &mfluxold));
-
   PetscCall(DMRestoreGlobalVector(user->dmN, &nflux));
   PetscCall(DMRestoreGlobalVector(user->dmP, &pflux));
   PetscCall(DMRestoreGlobalVector(user->dmE, &eflux));
+  PetscCall(DMSwarmSetCellDMActive(sw, "space"));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+static PetscErrorCode ComputeMomentFields_Plex(TS ts, Vec U, AppCtx *user)
+{
+  Vec n, p, e;
+
+  PetscFunctionBeginUser;
+  PetscCall(DMGetNamedGlobalVector(user->dmN, "n", &n));
+  PetscCall(DMGetNamedGlobalVector(user->dmP, "p", &p));
+  PetscCall(DMGetNamedGlobalVector(user->dmE, "e", &e));
+  PetscCall(VecISCopy(U, user->isN, SCATTER_REVERSE, n));
+  PetscCall(VecISCopy(U, user->isP, SCATTER_REVERSE, p));
+  PetscCall(VecISCopy(U, user->isE, SCATTER_REVERSE, e));
   PetscCall(DMRestoreNamedGlobalVector(user->dmN, "n", &n));
   PetscCall(DMRestoreNamedGlobalVector(user->dmP, "p", &p));
   PetscCall(DMRestoreNamedGlobalVector(user->dmE, "e", &e));
-  PetscCall(DMSwarmSetCellDMActive(sw, "space"));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+static PetscErrorCode ComputeMomentFields(TS ts, Vec U, AppCtx *user)
+{
+  DM dm;
+
+  PetscFunctionBeginUser;
+  PetscCall(VecGetDM(U, &dm));
+  if (dm == user->dmMom) PetscCall(ComputeMomentFields_Plex(ts, U, user));
+  else PetscCall(ComputeMomentFields_Swarm(ts));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -1108,7 +1167,7 @@ static PetscErrorCode MonitorMomentFields(TS ts, PetscInt step, PetscReal t, Vec
 
   PetscFunctionBeginUser;
   if (step < 0) PetscFunctionReturn(PETSC_SUCCESS);
-  PetscCall(ComputeMomentFields(ts));
+  PetscCall(ComputeMomentFields(ts, U, user));
 
   PetscCall(DMGetNamedGlobalVector(user->dmN, "n", &n));
   PetscCall(VecView(n, user->viewerN));
@@ -1646,7 +1705,7 @@ static void f0_momentum(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscIn
   const PetscScalar n = u[uOff[0]];
 
   for (PetscInt d = 0; d < dim; ++d) {
-    const PetscScalar E = a[d];
+    const PetscScalar E = -a_x[d];
 
     f0[d] += u_t[uOff[1] + d];
     for (PetscInt e = 0; e < dim; ++e) f0[d] += u_x[uOff_x[2] + (e * dim + d) * dim + e];
@@ -1658,7 +1717,7 @@ static void f0_momentum_exp(PetscInt dim, PetscInt Nf, PetscInt NfAux, const Pet
   const PetscScalar n = u[uOff[0]];
 
   for (PetscInt d = 0; d < dim; ++d) {
-    const PetscScalar E = a[d];
+    const PetscScalar E = -a_x[d];
 
     for (PetscInt e = 0; e < dim; ++e) f0[d] -= u_x[uOff_x[2] + (e * dim + d) * dim + e];
     f0[d] += n * E;
@@ -1673,7 +1732,7 @@ static void f0_energy(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt 
   f0[0] += u_t[uOff[2]];
   for (PetscInt d = 0; d < dim; ++d) {
     const PetscScalar p = u[uOff[1] + d];
-    const PetscScalar E = a[d];
+    const PetscScalar E = -a_x[d];
 
     f0[0] -= 2. * p * E;
   }
@@ -1682,7 +1741,7 @@ static void f0_energy_exp(PetscInt dim, PetscInt Nf, PetscInt NfAux, const Petsc
 {
   for (PetscInt d = 0; d < dim; ++d) {
     const PetscScalar p = u[uOff[1] + d];
-    const PetscScalar E = a[d];
+    const PetscScalar E = -a_x[d];
 
     f0[0] += 2. * p * E;
   }
@@ -1741,6 +1800,7 @@ static PetscErrorCode CreateMomentFields(DM odm, AppCtx *user)
   field = 0;
   PetscCall(DMCreateSubDM(user->dmMom, 1, &field, &user->isN, &user->dmN));
   PetscCall(DMCreateMassMatrix(user->dmN, user->dmN, &user->MN));
+  PetscCall(DMCreateInterpolation(user->dmN, user->dmPot, &user->IN, &user->INscale));
   field = 1;
   PetscCall(DMCreateSubDM(user->dmMom, 1, &field, &user->isP, &user->dmP));
   PetscCall(DMCreateMassMatrix(user->dmP, user->dmP, &user->MP));
@@ -1750,15 +1810,41 @@ static PetscErrorCode CreateMomentFields(DM odm, AppCtx *user)
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+static PetscErrorCode ComputeMomentEM(DM dm, PetscReal time, Vec X, Vec X_t, void *ctx)
+{
+  AppCtx *user = (AppCtx *)ctx;
+  DM      dmEM;
+  Vec     n, rho, rhoRhs, phi;
+
+  PetscFunctionBeginUser;
+  PetscCall(SNESGetDM(user->snes, &dmEM));
+  PetscCall(DMGetAuxiliaryVec(dm, NULL, 0, 0, &phi));
+  PetscCall(DMGetGlobalVector(user->dmN, &n));
+  PetscCall(VecISCopy(X, user->isN, SCATTER_REVERSE, n));
+  PetscCall(DMGetGlobalVector(dmEM, &rho));
+  PetscCall(DMGetGlobalVector(dmEM, &rhoRhs));
+  PetscCall(MatMult(user->IN, n, rho));
+  PetscCall(VecPointwiseMult(rho, rho, user->INscale));
+  PetscCall(VecScale(rho, -1.0));
+  PetscCall(MatMult(user->M, rho, rhoRhs));
+  PetscCall(DMRestoreGlobalVector(user->dmN, &n));
+  PetscCall(DMRestoreGlobalVector(dmEM, &rho));
+  PetscCall(VecSet(phi, 0.0));
+  PetscCall(SNESSolve(user->snes, rhoRhs, phi));
+  PetscCall(DMRestoreGlobalVector(dmEM, &rhoRhs));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
 static PetscErrorCode CreateMomentSolver(DM dm, TS *ts, AppCtx *user)
 {
+  Vec         phi;
   PetscBool   explicit = PETSC_FALSE, lumped = PETSC_FALSE;
   const char *prefix;
 
   PetscFunctionBeginUser;
   PetscCall(TSCreate(PETSC_COMM_WORLD, ts));
   PetscCall(PetscObjectGetOptionsPrefix((PetscObject)dm, &prefix));
-  PetscCall(PetscObjectSetOptionsPrefix((PetscObject)*ts, prefix));
+  PetscCall(TSSetOptionsPrefix(*ts, prefix));
   PetscCall(TSSetDM(*ts, dm));
   PetscCall(DMTSSetBoundaryLocal(dm, DMPlexTSComputeBoundary, user));
   if (explicit) {
@@ -1766,12 +1852,17 @@ static PetscErrorCode CreateMomentSolver(DM dm, TS *ts, AppCtx *user)
     if (lumped) PetscCall(DMTSCreateRHSMassMatrixLumped(dm));
     else PetscCall(DMTSCreateRHSMassMatrix(dm));
   } else {
+    PetscCall(DMTSSetIFunctionPre(dm, ComputeMomentEM, user));
     PetscCall(DMTSSetIFunctionLocal(dm, DMPlexTSComputeIFunctionFEM, user));
     PetscCall(DMTSSetIJacobianLocal(dm, DMPlexTSComputeIJacobianFEM, user));
   }
-  PetscCall(TSSetMaxTime(*ts, 1.0));
+  PetscCall(TSSetMaxSteps(*ts, 0));
   PetscCall(TSSetExactFinalTime(*ts, TS_EXACTFINALTIME_MATCHSTEP));
   PetscCall(TSSetFromOptions(*ts));
+
+  PetscCall(DMCreateGlobalVector(user->dmPot, &phi));
+  PetscCall(DMSetAuxiliaryVec(user->dmMom, NULL, 0, 0, phi));
+  PetscCall(VecDestroy(&phi));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -3087,7 +3178,7 @@ int main(int argc, char **argv)
   PetscCall(CreateMesh(PETSC_COMM_WORLD, &user, &dm));
   PetscCall(CreatePoisson(dm, &user));
   PetscCall(CreateMomentFields(dm, &user));
-  PetscCall(CreateMomentSolver(dm, &user.tsMom, &user));
+  PetscCall(CreateMomentSolver(user.dmMom, &user.tsMom, &user));
   PetscCall(CreateSwarm(dm, &user, &sw));
   PetscCall(SetupParameters(PETSC_COMM_WORLD, &user));
   PetscCall(InitializeConstants(sw, &user));
@@ -3103,7 +3194,10 @@ int main(int argc, char **argv)
 
   if (user.efield_monitor) PetscCall(TSMonitorSet(ts, MonitorEField, &user, NULL));
   if (user.moment_monitor) PetscCall(TSMonitorSet(ts, MonitorMoments, &user, NULL));
-  if (user.moment_field_monitor) PetscCall(TSMonitorSet(ts, MonitorMomentFields, &user, NULL));
+  if (user.moment_field_monitor) {
+    PetscCall(TSMonitorSet(ts, MonitorMomentFields, &user, NULL));
+    PetscCall(TSMonitorSet(user.tsMom, MonitorMomentFields, &user, NULL));
+  }
   if (user.initial_monitor) PetscCall(TSMonitorSet(ts, MonitorInitialConditions, &user, NULL));
   if (user.positions_monitor) PetscCall(TSMonitorSet(ts, MonitorPositions_2D, &user, NULL));
   if (user.poisson_monitor) PetscCall(TSMonitorSet(ts, MonitorPoisson, &user, NULL));
@@ -3137,6 +3231,8 @@ int main(int argc, char **argv)
   PetscCall(DMDestroy(&user.dmN));
   PetscCall(ISDestroy(&user.isN));
   PetscCall(MatDestroy(&user.MN));
+  PetscCall(MatDestroy(&user.IN));
+  PetscCall(VecDestroy(&user.INscale));
   PetscCall(DMDestroy(&user.dmP));
   PetscCall(ISDestroy(&user.isP));
   PetscCall(MatDestroy(&user.MP));
