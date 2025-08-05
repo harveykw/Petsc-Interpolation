@@ -197,6 +197,7 @@ typedef struct {
   PetscBool    validE;       // Flag to indicate E-field in swarm is valid
   PetscReal    drawlgEmin;   // The minimum lg(E) to plot
   PetscDrawLG  drawlgE;      // Logarithm of maximum electric field
+  PetscDrawLG  drawlgEMom;   // Logarithm of maximum electric field forthe moment equation
   PetscDrawSP  drawspE;      // Electric field at particle positions
   PetscDrawSP  drawspX;      // Particle positions
   PetscViewer  viewerRho;    // Charge density viewer
@@ -257,6 +258,7 @@ static PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
   options->validE                 = PETSC_FALSE;
   options->drawlgEmin             = -6;
   options->drawlgE                = NULL;
+  options->drawlgEMom             = NULL;
   options->drawspE                = NULL;
   options->drawspX                = NULL;
   options->viewerRho              = NULL;
@@ -351,6 +353,19 @@ static PetscErrorCode SetupContext(DM dm, DM sw, AppCtx *user)
     PetscCall(PetscDrawLGGetAxis(user->drawlgE, &axis));
     PetscCall(PetscDrawAxisSetLabels(axis, "Max Electric Field", "time", "E_max"));
     PetscCall(PetscDrawLGSetLimits(user->drawlgE, 0., user->steps * user->stepSize, user->drawlgEmin, 0.));
+
+    if (user->efield_monitor == E_MONITOR_FULL) {
+      PetscCall(PetscDrawCreate(comm, NULL, "Max Electric Field", 0, 800, 400, 300, &draw));
+      PetscCall(PetscDrawSetSave(draw, "ex2_Efield_mom"));
+      PetscCall(PetscDrawSetFromOptions(draw));
+    } else {
+      PetscCall(PetscDrawOpenNull(comm, &draw));
+    }
+    PetscCall(PetscDrawLGCreate(draw, 1, &user->drawlgEMom));
+    PetscCall(PetscDrawDestroy(&draw));
+    PetscCall(PetscDrawLGGetAxis(user->drawlgEMom, &axis));
+    PetscCall(PetscDrawAxisSetLabels(axis, "Max Electric Field", "time", "E_max"));
+    PetscCall(PetscDrawLGSetLimits(user->drawlgEMom, 0., user->steps * user->stepSize, user->drawlgEmin, 0.));
   }
 
   if (user->initial_monitor) {
@@ -562,6 +577,7 @@ static PetscErrorCode DestroyContext(AppCtx *user)
   PetscCall(PetscDrawHGDestroy(&user->drawhgcell_v));
 
   PetscCall(PetscDrawLGDestroy(&user->drawlgE));
+  PetscCall(PetscDrawLGDestroy(&user->drawlgEMom));
   PetscCall(PetscDrawSPDestroy(&user->drawspE));
   PetscCall(PetscDrawSPDestroy(&user->drawspX));
   PetscCall(PetscViewerDestroy(&user->viewerRho));
@@ -896,6 +912,35 @@ static PetscErrorCode MonitorEField(TS ts, PetscInt step, PetscReal t, Vec U, vo
     PetscCall(TaoDestroy(&tao));
     // Rewrite the line graph
     for (PetscInt i = 0; i < ectx.e; ++i) ectx.Emax[i * 2 + 1] = ComputeLogEmax(ectx.t[i * 2 + 1], user->C, user->gamma, user->omega, user->phi);
+  }
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+static PetscErrorCode MonitorMomentEField(TS ts, PetscInt step, PetscReal t, Vec U, void *ctx)
+{
+  AppCtx   *user = (AppCtx *)ctx;
+  DM        dm;
+  Vec       phi, locE;
+  PetscReal lgEmax;
+
+  PetscFunctionBeginUser;
+  if (step < 1) PetscFunctionReturn(PETSC_SUCCESS);
+  PetscCall(TSGetDM(ts, &dm));
+  PetscCall(DMGetAuxiliaryVec(dm, NULL, 0, 0, &phi));
+  // TODO Should map to local phi
+  PetscCall(DMGetLocalVector(user->dmPot, &locE));
+  PetscCall(DMPlexComputeClementInterpolant(user->dmPot, phi, locE));
+  PetscCall(VecMax(locE, NULL, &lgEmax));
+  lgEmax = PetscLog10Real(PetscAbsReal(lgEmax));
+  PetscCall(DMRestoreLocalVector(user->dmPot, &locE));
+  PetscCall(PetscDrawLGAddPoint(user->drawlgEMom, &t, &lgEmax));
+  PetscCall(PetscPrintf(PETSC_COMM_SELF, "Time %g max Log|E| %g\n", t, lgEmax));
+  if (user->efield_monitor == E_MONITOR_FULL) {
+    PetscDraw draw;
+
+    PetscCall(PetscDrawLGDraw(user->drawlgEMom));
+    PetscCall(PetscDrawLGGetDraw(user->drawlgEMom, &draw));
+    PetscCall(PetscDrawSave(draw));
   }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -1747,6 +1792,46 @@ static void f0_energy_exp(PetscInt dim, PetscInt Nf, PetscInt NfAux, const Petsc
   }
 }
 
+// Conservation of mass (m = 1)
+// n_t + 1/ m div p = 0
+static void g0_nn(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, PetscReal u_tShift, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar g0[])
+{
+  g0[0] += u_tShift;
+}
+static void g1_np(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, PetscReal u_tShift, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar g1[])
+{
+  // g1[fc, gc, dg]
+  for (PetscInt d = 0; d < dim; ++d) g1[d * dim + d] += 1.0;
+}
+
+// Conservation of momentum (m = 1, e = 1)
+// IN 1D: p_t + div Tr \tau - e (n E + 1 / m p \times B)
+static void g0_pp(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, PetscReal u_tShift, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar g0[])
+{
+  for (PetscInt d = 0; d < dim; ++d) g0[d] += u_tShift;
+}
+static void g0_pn(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, PetscReal u_tShift, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar g0[])
+{
+  for (PetscInt d = 0; d < dim; ++d) g0[d] += a_x[d];
+}
+static void g1_pe(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, PetscReal u_tShift, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar g1[])
+{
+  // g1[fc, gc, dg]
+  for (PetscInt d = 0; d < dim; ++d) g1[d * dim + d] += 1.0;
+}
+
+// Conservation of energy (m = 1, e = 1)
+// Tr \tau_t + 2 div Q - 2 e / m p \cdot E
+static void g0_ee(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, PetscReal u_tShift, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar g0[])
+{
+  g0[0] += u_tShift;
+}
+// NOTE: This is not exactly right because E depends on the fields
+static void g0_ep(PetscInt dim, PetscInt Nf, PetscInt NfAux, const PetscInt uOff[], const PetscInt uOff_x[], const PetscScalar u[], const PetscScalar u_t[], const PetscScalar u_x[], const PetscInt aOff[], const PetscInt aOff_x[], const PetscScalar a[], const PetscScalar a_t[], const PetscScalar a_x[], PetscReal t, PetscReal u_tShift, const PetscReal x[], PetscInt numConstants, const PetscScalar constants[], PetscScalar g0[])
+{
+  for (PetscInt d = 0; d < dim; ++d) g0[d] += 2. * a_x[d];
+}
+
 static PetscErrorCode SetupMomentProblem(DM dm, AppCtx *ctx)
 {
   PetscDS       ds;
@@ -1763,6 +1848,13 @@ static PetscErrorCode SetupMomentProblem(DM dm, AppCtx *ctx)
   PetscCall(PetscWeakFormSetIndexResidual(wf, NULL, 0, 0, 0, 0, f0_mass, 0, NULL));
   PetscCall(PetscWeakFormSetIndexResidual(wf, NULL, 0, 1, 0, 0, f0_momentum, 0, NULL));
   PetscCall(PetscWeakFormSetIndexResidual(wf, NULL, 0, 2, 0, 0, f0_energy, 0, NULL));
+  PetscCall(PetscWeakFormSetIndexJacobianPreconditioner(wf, NULL, 0, 0, 0, 0, 0, g0_nn, 0, NULL, 0, NULL, 0, NULL));
+  PetscCall(PetscWeakFormSetIndexJacobianPreconditioner(wf, NULL, 0, 0, 1, 0, 0, NULL, 0, g1_np, 0, NULL, 0, NULL));
+  PetscCall(PetscWeakFormSetIndexJacobianPreconditioner(wf, NULL, 0, 1, 1, 0, 0, g0_pp, 0, NULL, 0, NULL, 0, NULL));
+  PetscCall(PetscWeakFormSetIndexJacobianPreconditioner(wf, NULL, 0, 1, 0, 0, 0, g0_pn, 0, NULL, 0, NULL, 0, NULL));
+  PetscCall(PetscWeakFormSetIndexJacobianPreconditioner(wf, NULL, 0, 1, 2, 0, 0, NULL, 0, g1_pe, 0, NULL, 0, NULL));
+  PetscCall(PetscWeakFormSetIndexJacobianPreconditioner(wf, NULL, 0, 2, 2, 0, 0, g0_ee, 0, NULL, 0, NULL, 0, NULL));
+  PetscCall(PetscWeakFormSetIndexJacobianPreconditioner(wf, NULL, 0, 2, 1, 0, 0, g0_ep, 0, NULL, 0, NULL, 0, NULL));
 #endif
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -3192,7 +3284,10 @@ int main(int argc, char **argv)
   PetscCall(TSSetMaxSteps(ts, 100));
   PetscCall(TSSetExactFinalTime(ts, TS_EXACTFINALTIME_MATCHSTEP));
 
-  if (user.efield_monitor) PetscCall(TSMonitorSet(ts, MonitorEField, &user, NULL));
+  if (user.efield_monitor) {
+    PetscCall(TSMonitorSet(ts, MonitorEField, &user, NULL));
+    PetscCall(TSMonitorSet(user.tsMom, MonitorMomentEField, &user, NULL));
+  }
   if (user.moment_monitor) PetscCall(TSMonitorSet(ts, MonitorMoments, &user, NULL));
   if (user.moment_field_monitor) {
     PetscCall(TSMonitorSet(ts, MonitorMomentFields, &user, NULL));
