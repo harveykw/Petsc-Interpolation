@@ -1749,7 +1749,7 @@ int main(int argc, char **argv)
         // Tell it that it is PV
         PetscCall(SetUpDW_5DPlex(pvdm, &user.pv, PETSC_TRUE, user.Ls, PETSC_TRUE, &user));
         PetscCall(MatSetDM(user.pv, pvdm));
-      } else{
+      } else {
           PetscCall(SetUpDW_5DPlex(dm, &M, PETSC_FALSE, user.Ls, PETSC_TRUE, &user));
           PetscCall(MatSetDM(M, dm));
       }

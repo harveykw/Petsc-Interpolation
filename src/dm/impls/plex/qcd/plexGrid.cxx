@@ -48,6 +48,9 @@ int PetscToGrid(DM dm, Vec psi, Lattice<vobj> &g_psi)
   PetscFunctionReturn(0);
 }
 
+
+// TODO: WIP - This is a temporary function definition with hard coded sizing to accomodate
+// 5th dimensions that are never explicitly formed in the gauge links.
 template <class vobj>
 int PetscToGrid5(DM dm, Vec psi, Lattice<vobj> &g_psi)
 {
@@ -366,6 +369,8 @@ PetscErrorCode CheckWilsonWithGrid(DM dm, Mat M, Vec psi, Vec res)
 
 PetscErrorCode CheckDwfWithGrid(DM dm, Mat dw, Vec psi, Vec res)
 {
+  PetscInt dim;
+
   DomainWallParameters p;
   p.M5 = 1.8;
   p.m  = 0.001;
@@ -405,7 +410,10 @@ PetscErrorCode CheckDwfWithGrid(DM dm, Mat dw, Vec psi, Vec res)
 
   std::cout << "Setting gauge to Grid for Ls=" << p.Ls << std::endl;
 
-  PetscToGrid5(dm, psi, g_src);
+  PetscCall(DMGetDimension(dm, &dim));
+  // TODO: Change these names so they're not confusing.
+  if (dim == 4) PetscToGrid5(dm, psi, g_src);
+  else PetscToGrid(dm, psi, g_src);
 
   DomainWallFermionD DWF(U_GT, *FGrid, *FrbGrid, GRID, RBGRID, p.m, p.M5);
 
@@ -415,7 +423,9 @@ PetscErrorCode CheckDwfWithGrid(DM dm, Mat dw, Vec psi, Vec res)
   RealD t1 = usecond();
   PetscCall(MatMult(dw, psi, res));
   RealD t2 = usecond();
-  PetscToGrid5(dm, res, p_res);
+
+  if (dim == 4) PetscToGrid5(dm, res, p_res);
+  else PetscToGrid(dm, res, p_res);
 
   diff = p_res - g_res;
   //std::cout << "p_res: " << p_res << std::endl;
@@ -432,7 +442,8 @@ PetscErrorCode CheckDwfWithGrid(DM dm, Mat dw, Vec psi, Vec res)
   DWF.Mdag(g_src, g_res);
 //  DWF.Dhop(g_src,g_res,1);
   PetscCall(MatMultTranspose(dw, psi, res));
-  PetscToGrid5(dm, res, p_res);
+  if (dim == 4) PetscToGrid5(dm, res, p_res);
+  else PetscToGrid(dm, res, p_res);
 
   diff = p_res - g_res;
 
