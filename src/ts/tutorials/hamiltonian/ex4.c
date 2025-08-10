@@ -143,7 +143,7 @@ typedef struct {
   PetscInt         e;    // Ending sample
   PetscInt         per;  // Period of fitting
   const PetscReal *t;    // Time for each sample
-  const PetscReal *Emax; // Emax for each sample
+  PetscReal       *Emax; // Emax for each sample
 } EmaxCtx;
 
 typedef struct {
@@ -354,18 +354,20 @@ static PetscErrorCode SetupContext(DM dm, DM sw, AppCtx *user)
     PetscCall(PetscDrawAxisSetLabels(axis, "Max Electric Field", "time", "E_max"));
     PetscCall(PetscDrawLGSetLimits(user->drawlgE, 0., user->steps * user->stepSize, user->drawlgEmin, 0.));
 
-    if (user->efield_monitor == E_MONITOR_FULL) {
-      PetscCall(PetscDrawCreate(comm, NULL, "Max Electric Field", 0, 800, 400, 300, &draw));
-      PetscCall(PetscDrawSetSave(draw, "ex2_Efield_mom"));
-      PetscCall(PetscDrawSetFromOptions(draw));
-    } else {
-      PetscCall(PetscDrawOpenNull(comm, &draw));
+    if (user->moment_field_monitor) {
+      if (user->efield_monitor == E_MONITOR_FULL) {
+        PetscCall(PetscDrawCreate(comm, NULL, "Max Electric Field", 0, 800, 400, 300, &draw));
+        PetscCall(PetscDrawSetSave(draw, "ex2_Efield_mom"));
+        PetscCall(PetscDrawSetFromOptions(draw));
+      } else {
+        PetscCall(PetscDrawOpenNull(comm, &draw));
+      }
+      PetscCall(PetscDrawLGCreate(draw, 1, &user->drawlgEMom));
+      PetscCall(PetscDrawDestroy(&draw));
+      PetscCall(PetscDrawLGGetAxis(user->drawlgEMom, &axis));
+      PetscCall(PetscDrawAxisSetLabels(axis, "Max Electric Field", "time", "E_max"));
+      PetscCall(PetscDrawLGSetLimits(user->drawlgEMom, 0., user->steps * user->stepSize, user->drawlgEmin, 0.));
     }
-    PetscCall(PetscDrawLGCreate(draw, 1, &user->drawlgEMom));
-    PetscCall(PetscDrawDestroy(&draw));
-    PetscCall(PetscDrawLGGetAxis(user->drawlgEMom, &axis));
-    PetscCall(PetscDrawAxisSetLabels(axis, "Max Electric Field", "time", "E_max"));
-    PetscCall(PetscDrawLGSetLimits(user->drawlgEMom, 0., user->steps * user->stepSize, user->drawlgEmin, 0.));
   }
 
   if (user->initial_monitor) {
@@ -911,7 +913,7 @@ static PetscErrorCode MonitorEField(TS ts, PetscInt step, PetscReal t, Vec U, vo
     PetscCall(VecDestroy(&x));
     PetscCall(TaoDestroy(&tao));
     // Rewrite the line graph
-    for (PetscInt i = 0; i < ectx.e; ++i) ectx.Emax[i * 2 + 1] = ComputeLogEmax(ectx.t[i * 2 + 1], user->C, user->gamma, user->omega, user->phi);
+    for (PetscInt i = 0; i < user->emaxCtx.e; ++i) user->emaxCtx.Emax[i * 2 + 1] = ComputeLogEmax(user->emaxCtx.t[i * 2 + 1], user->C, user->gamma, user->omega, user->phi);
   }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -1955,6 +1957,77 @@ static PetscErrorCode CreateMomentSolver(DM dm, TS *ts, AppCtx *user)
   PetscCall(DMCreateGlobalVector(user->dmPot, &phi));
   PetscCall(DMSetAuxiliaryVec(user->dmMom, NULL, 0, 0, phi));
   PetscCall(VecDestroy(&phi));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+// Restriction: This maps defects like F(x) - b
+static PetscErrorCode ptofrhs(Mat R, Vec rp, Vec rf)
+{
+  PetscFunctionBeginUser;
+  // Apply M_p rp
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+// Injection: This maps states
+static PetscErrorCode ptof(Mat R, Vec xp, Vec xf)
+{
+  PetscFunctionBeginUser;
+  // Apply M_p xp
+  // Solve M_f xf = M_p xp
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+// Prolongation
+static PetscErrorCode ftop(Mat In, Vec xf, Vec xp)
+{
+  PetscFunctionBeginUser;
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+static PetscErrorCode CreateHybridSolver(DM dmp, DM dmf)
+{
+  SNES     fas;
+  Mat      R, Inj, Inp;
+  Vec      vp, vf;
+  PetscInt np, nf;
+  MPI_Comm comm;
+
+  PetscFunctionBeginUser;
+  PetscCall(PetscObjectGetComm((PetscObject)dmp, &comm));
+  PetscCall(DMGetLocalVector(dmp, &vp));
+  PetscCall(VecGetLocalSize(vp, &np));
+  PetscCall(DMRestoreLocalVector(dmp, &vp));
+  PetscCall(DMGetLocalVector(dmf, &vf));
+  PetscCall(VecGetLocalSize(vf, &nf));
+  PetscCall(DMRestoreLocalVector(dmf, &vf));
+
+  PetscCall(MatCreate(comm, &R));
+  PetscCall(MatSetType(R, MATSHELL));
+  PetscCall(MatSetSizes(R, nf, np, PETSC_DETERMINE, PETSC_DETERMINE));
+  PetscCall(MatShellSetOperation(R, MATOP_MULT, (void(*)(void))ptofrhs));
+  PetscCall(MatSetUp(R));
+
+  PetscCall(MatCreate(comm, &Inj));
+  PetscCall(MatSetType(Inj, MATSHELL));
+  PetscCall(MatSetSizes(Inj, nf, np, PETSC_DETERMINE, PETSC_DETERMINE));
+  PetscCall(MatShellSetOperation(Inj, MATOP_MULT, (void(*)(void))ptof));
+  PetscCall(MatSetUp(Inj));
+
+  PetscCall(MatCreate(comm, &Inp));
+  PetscCall(MatSetType(Inp, MATSHELL));
+  PetscCall(MatSetSizes(Inp, np, nf, PETSC_DETERMINE, PETSC_DETERMINE));
+  PetscCall(MatShellSetOperation(Inp, MATOP_MULT, (void(*)(void))ftop));
+  PetscCall(MatSetUp(Inp));
+
+  PetscCall(SNESCreate(comm, &fas));
+  PetscCall(SNESSetType(fas, SNESFAS));
+  PetscCall(SNESFASSetRestriction(fas, 1, R));
+  PetscCall(MatDestroy(&R));
+  PetscCall(SNESFASSetInjection(fas, 1, Inj));
+  PetscCall(MatDestroy(&Inj));
+  PetscCall(SNESFASSetInterpolation(fas, 1, Inp));
+  PetscCall(MatDestroy(&Inp));
+  PetscCall(SNESSetFromOptions(fas));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
