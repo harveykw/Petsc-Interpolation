@@ -141,6 +141,7 @@ typedef struct {
 typedef struct {
   PetscInt         s;    // Starting sample (we ignore some in the beginning)
   PetscInt         e;    // Ending sample
+  PetscInt         el;   // Maximum sample
   PetscInt         per;  // Period of fitting
   const PetscReal *t;    // Time for each sample
   PetscReal       *Emax; // Emax for each sample
@@ -150,6 +151,7 @@ typedef struct {
   PetscBag     bag;                  // Problem parameters
   PetscBool    error;                // Flag for printing the error
   PetscInt     remapFreq;            // Number of timesteps between remapping
+  PetscBool    saveOutput;           // Flag to save screenshots in files
   EMonitorType efield_monitor;       // Flag to show electric field monitor
   PetscBool    moment_monitor;       // Flag to show distribution moment monitor
   PetscBool    moment_field_monitor; // Flag to show moment field monitor
@@ -160,67 +162,70 @@ typedef struct {
   PetscBool    perturbed_weights;    // Uniformly sample x,v space with gaussian weights
   PetscInt     ostep;                // Print the energy at each ostep time steps
   PetscInt     numParticles;
-  PetscReal    timeScale;              /* Nondimensionalizing time scale */
-  PetscReal    charges[2];             /* The charges of each species */
-  PetscReal    masses[2];              /* The masses of each species */
-  PetscReal    thermal_energy[2];      /* Thermal Energy (used to get other constants)*/
-  PetscReal    cosine_coefficients[2]; /*(alpha, k)*/
+  PetscReal    timeScale;              // Nondimensionalizing time scale
+  PetscReal    charges[2];             // The charges of each species
+  PetscReal    masses[2];              // The masses of each species
+  PetscReal    thermal_energy[2];      // Thermal Energy (used to get other constants)
+  PetscReal    cosine_coefficients[2]; // (alpha, k)
+  PetscBool    optimizeVelGrid;        // Equalize weights in velocity bins
   PetscReal    totalWeight;
   PetscReal    stepSize;
   PetscInt     steps;
   PetscReal    initVel;
-  EMType       em;           // Type of electrostatic model
-  SNES         snes;         // EM solver
-  DM           dmMom;        // The DM for moment fields
-  TS           tsMom;        // The TS for moment fields
-  DM           dmN;          // The DM for number density fields
-  IS           isN;          // The IS mapping dmN into dmMom
-  Mat          MN;           // The finite element mass matrix for number density
-  Mat          IN;           // The finite element interpolation matrix for number density into charge
-  Vec          INscale;      // The finite element interpolation scale for number density into charge
-  DM           dmP;          // The DM for momentum density fields
-  IS           isP;          // The IS mapping dmP into dmMom
-  Mat          MP;           // The finite element mass matrix for momentum density
-  DM           dmE;          // The DM for energy density (pressure) fields
-  IS           isE;          // The IS mapping dmE into dmMom
-  Mat          ME;           // The finite element mass matrix for energy density (pressure)
-  DM           dmPot;        // The DM for potential
-  Mat          fftPot;       // Fourier Transform operator for the potential
-  Vec          fftX, fftY;   //   FFT vectors with phases added (complex parts)
-  IS           fftReal;      //   The indices for real parts
-  IS           isPot;        // The IS for potential, or NULL in primal
-  Mat          M;            // The finite element mass matrix for potential
-  PetscFEGeom *fegeom;       // Geometric information for the DM cells
-  PetscDrawHG  drawhgic_x;   // Histogram of the particle weight in each X cell
-  PetscDrawHG  drawhgic_v;   // Histogram of the particle weight in each X cell
-  PetscDrawHG  drawhgcell_v; // Histogram of the particle weight in a given cell
-  PetscBool    validE;       // Flag to indicate E-field in swarm is valid
-  PetscReal    drawlgEmin;   // The minimum lg(E) to plot
-  PetscDrawLG  drawlgE;      // Logarithm of maximum electric field
-  PetscDrawLG  drawlgEMom;   // Logarithm of maximum electric field forthe moment equation
-  PetscDrawSP  drawspE;      // Electric field at particle positions
-  PetscDrawSP  drawspX;      // Particle positions
-  PetscViewer  viewerRho;    // Charge density viewer
-  PetscViewer  viewerRhoHat; // Charge density Fourier Transform viewer
-  PetscViewer  viewerPhi;    // Potential viewer
-  PetscViewer  viewerN;      // Number density viewer
-  PetscViewer  viewerP;      // Momentum density viewer
-  PetscViewer  viewerE;      // Energy density (pressure) viewer
-  PetscViewer  viewerNRes;   // Number density residual viewer
-  PetscViewer  viewerPRes;   // Momentum density residual viewer
-  PetscViewer  viewerERes;   // Energy density (pressure) residual viewer
-  PetscDrawLG  drawlgMomRes; // Residuals for the moment equations
-  DM           swarm;        // The particle swarm
-  PetscRandom  random;       // Used for particle perturbations
-  PetscBool    twostream;    // Flag for activating 2-stream setup
-  PetscBool    checkweights; // Check weight normalization
-  PetscInt     checkVRes;    // Flag to check/output velocity residuals for nightly tests
-  PetscBool    checkLandau;  // Check the Landau damping result
-  EmaxCtx      emaxCtx;      // Information for fit to decay profile
-  PetscReal    C;            // The coefficient for Landau damping
-  PetscReal    gamma;        // The damping rate for Landau damping
-  PetscReal    omega;        // The perturbed oscillation frequency for Landau damping
-  PetscReal    phi;          // The phase shift for Landau damping
+  EMType       em;            // Type of electrostatic model
+  SNES         snes;          // EM solver
+  DM           dmMom;         // The DM for moment fields
+  TS           tsMom;         // The TS for moment fields
+  DM           dmN;           // The DM for number density fields
+  IS           isN;           // The IS mapping dmN into dmMom
+  Mat          MN;            // The finite element mass matrix for number density
+  Mat          IN;            // The finite element interpolation matrix for number density into charge
+  Vec          INscale;       // The finite element interpolation scale for number density into charge
+  DM           dmP;           // The DM for momentum density fields
+  IS           isP;           // The IS mapping dmP into dmMom
+  Mat          MP;            // The finite element mass matrix for momentum density
+  DM           dmE;           // The DM for energy density (pressure) fields
+  IS           isE;           // The IS mapping dmE into dmMom
+  Mat          ME;            // The finite element mass matrix for energy density (pressure)
+  DM           dmPot;         // The DM for potential
+  Mat          fftPot;        // Fourier Transform operator for the potential
+  Vec          fftX, fftY;    //   FFT vectors with phases added (complex parts)
+  IS           fftReal;       //   The indices for real parts
+  IS           isPot;         // The IS for potential, or NULL in primal
+  Mat          M;             // The finite element mass matrix for potential
+  PetscFEGeom *fegeom;        // Geometric information for the DM cells
+  PetscDrawHG  drawhgic_x;    // Histogram of the particle weight in each X cell
+  PetscDrawHG  drawhgic_v;    // Histogram of the particle weight in each X cell
+  PetscDrawHG  drawhgcell_v;  // Histogram of the particle weight in a given cell
+  PetscBool    validE;        // Flag to indicate E-field in swarm is valid
+  PetscReal    drawlgEmin;    // The minimum lg(E) to plot
+  PetscDrawLG  drawlgE;       // Logarithm of maximum electric field
+  PetscDrawLG  drawlgEMom;    // Logarithm of maximum electric field for the moment equation
+  PetscDrawSP  drawspE;       // Electric field at particle positions
+  PetscDrawSP  drawspX;       // Particle positions
+  PetscBool    drawPosGrid;   // Draw the remap grid on the particle positions view
+  PetscViewer  viewerRho;     // Charge density viewer
+  PetscViewer  viewerRhoHat;  // Charge density Fourier Transform viewer
+  PetscViewer  viewerPhi;     // Potential viewer
+  PetscViewer  viewerN;       // Number density viewer
+  PetscViewer  viewerP;       // Momentum density viewer
+  PetscViewer  viewerE;       // Energy density (pressure) viewer
+  PetscViewer  viewerNRes;    // Number density residual viewer
+  PetscViewer  viewerPRes;    // Momentum density residual viewer
+  PetscViewer  viewerERes;    // Energy density (pressure) residual viewer
+  PetscDrawLG  drawlgMomRes;  // Residuals for the moment equations
+  DM           swarm;         // The particle swarm
+  PetscRandom  random;        // Used for particle perturbations
+  PetscBool    two_stream;    // Flag for activating 2-stream setup
+  PetscReal    two_stream_v0; // 2-stream beam velocity
+  PetscBool    checkweights;  // Check weight normalization
+  PetscInt     checkVRes;     // Flag to check/output velocity residuals for nightly tests
+  PetscBool    checkLandau;   // Check the Landau damping result
+  EmaxCtx      emaxCtx;       // Information for fit to decay profile
+  PetscReal    C;             // The coefficient for Landau damping
+  PetscReal    gamma;         // The damping rate for Landau damping
+  PetscReal    omega;         // The perturbed oscillation frequency for Landau damping
+  PetscReal    phi;           // The phase shift for Landau damping
 
   PetscLogEvent RhsXEvent, RhsVEvent, ESolveEvent, ETabEvent;
 } AppCtx;
@@ -232,6 +237,7 @@ static PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
   PetscInt maxSpecies             = 2;
   options->error                  = PETSC_FALSE;
   options->remapFreq              = 1;
+  options->saveOutput             = PETSC_FALSE;
   options->efield_monitor         = E_MONITOR_NONE;
   options->moment_monitor         = PETSC_FALSE;
   options->moment_field_monitor   = PETSC_FALSE;
@@ -250,6 +256,7 @@ static PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
   options->thermal_energy[1]      = 1.0;
   options->cosine_coefficients[0] = 0.01;
   options->cosine_coefficients[1] = 0.5;
+  options->optimizeVelGrid        = PETSC_FALSE;
   options->initVel                = 1;
   options->totalWeight            = 1.0;
   options->drawhgic_x             = NULL;
@@ -261,6 +268,7 @@ static PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
   options->drawlgEMom             = NULL;
   options->drawspE                = NULL;
   options->drawspX                = NULL;
+  options->drawPosGrid            = PETSC_FALSE;
   options->viewerRho              = NULL;
   options->viewerRhoHat           = NULL;
   options->viewerPhi              = NULL;
@@ -289,26 +297,31 @@ static PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
   options->isPot                  = NULL;
   options->M                      = NULL;
   options->numParticles           = 32768;
-  options->twostream              = PETSC_FALSE;
+  options->two_stream             = PETSC_FALSE;
+  options->two_stream_v0          = 5.;
   options->checkweights           = PETSC_FALSE;
   options->checkVRes              = 0;
   options->checkLandau            = PETSC_FALSE;
   options->emaxCtx.s              = 50;
+  options->emaxCtx.el             = -1;
   options->emaxCtx.per            = 100;
   options->C                      = -1.;
 
   PetscOptionsBegin(comm, "", "Landau Damping and Two Stream options", "DMSWARM");
   PetscCall(PetscOptionsBool("-error", "Flag to print the error", __FILE__, options->error, &options->error, NULL));
   PetscCall(PetscOptionsInt("-remap_freq", "Number", __FILE__, options->remapFreq, &options->remapFreq, NULL));
+  PetscCall(PetscOptionsBool("-save_output", "Flag to save screenshots in files", "ex2.c", options->saveOutput, &options->saveOutput, NULL));
   PetscCall(PetscOptionsEnum("-efield_monitor", "Flag to record and plot log(max E) over time", __FILE__, EMonitorTypes, (PetscEnum)options->efield_monitor, (PetscEnum *)&options->efield_monitor, NULL));
   PetscCall(PetscOptionsReal("-efield_min_monitor", "Minimum E field to plot", __FILE__, options->drawlgEmin, &options->drawlgEmin, NULL));
   PetscCall(PetscOptionsBool("-moments_monitor", "Flag to show moments table", __FILE__, options->moment_monitor, &options->moment_monitor, NULL));
   PetscCall(PetscOptionsBool("-moment_field_monitor", "Flag to show moment fields", __FILE__, options->moment_field_monitor, &options->moment_field_monitor, NULL));
   PetscCall(PetscOptionsBool("-ics_monitor", "Flag to show initial condition histograms", __FILE__, options->initial_monitor, &options->initial_monitor, NULL));
   PetscCall(PetscOptionsBool("-positions_monitor", "The flag to show particle positions", __FILE__, options->positions_monitor, &options->positions_monitor, NULL));
+  PetscCall(PetscOptionsBool("-draw_positions_grid", "Draw the remap grid over the particle positions", __FILE__, options->drawPosGrid, &options->drawPosGrid, NULL));
   PetscCall(PetscOptionsBool("-poisson_monitor", "The flag to show charges, Efield and potential solve", __FILE__, options->poisson_monitor, &options->poisson_monitor, NULL));
   PetscCall(PetscOptionsInt("-velocity_monitor", "Cell to show velocity histograms", __FILE__, options->velocity_monitor, &options->velocity_monitor, NULL));
-  PetscCall(PetscOptionsBool("-twostream", "Run two stream instability", __FILE__, options->twostream, &options->twostream, NULL));
+  PetscCall(PetscOptionsBool("-two_stream", "Run two stream instability", __FILE__, options->two_stream, &options->two_stream, NULL));
+  PetscCall(PetscOptionsReal("-two_stream_v0", "+/- Beam velocities for two stream instabilities test", __FILE__, options->two_stream_v0, &options->two_stream_v0, NULL));
   PetscCall(PetscOptionsBool("-perturbed_weights", "Flag to run uniform sampling with perturbed weights", __FILE__, options->perturbed_weights, &options->perturbed_weights, NULL));
   PetscCall(PetscOptionsBool("-check_weights", "Ensure all particle weights are positive", __FILE__, options->checkweights, &options->checkweights, NULL));
   PetscCall(PetscOptionsBool("-check_landau", "Check the decay from Landau damping", __FILE__, options->checkLandau, &options->checkLandau, NULL));
@@ -318,9 +331,11 @@ static PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
   PetscCall(PetscOptionsReal("-initial_velocity", "Initial velocity of perturbed particle", __FILE__, options->initVel, &options->initVel, NULL));
   PetscCall(PetscOptionsReal("-total_weight", "Total weight of all particles", __FILE__, options->totalWeight, &options->totalWeight, NULL));
   PetscCall(PetscOptionsRealArray("-cosine_coefficients", "Amplitude and frequency of cosine equation used in initialization", __FILE__, options->cosine_coefficients, &d, NULL));
+  PetscCall(PetscOptionsBool("-opt_vel_grid", "Equalize weights in velocity bins", __FILE__, options->optimizeVelGrid, &options->optimizeVelGrid, NULL));
   PetscCall(PetscOptionsRealArray("-charges", "Species charges", __FILE__, options->charges, &maxSpecies, NULL));
   PetscCall(PetscOptionsEnum("-em_type", "Type of electrostatic solver", __FILE__, EMTypes, (PetscEnum)options->em, (PetscEnum *)&options->em, NULL));
   PetscCall(PetscOptionsInt("-emax_start_step", "First time step to use for Emax fits", __FILE__, options->emaxCtx.s, &options->emaxCtx.s, NULL));
+  PetscCall(PetscOptionsInt("-emax_end_step", "Last time step to use for Emax fits", __FILE__, options->emaxCtx.el, &options->emaxCtx.el, NULL));
   PetscCall(PetscOptionsInt("-emax_solve_step", "Number of time steps between Emax fits", __FILE__, options->emaxCtx.per, &options->emaxCtx.per, NULL));
   PetscOptionsEnd();
 
@@ -343,7 +358,7 @@ static PetscErrorCode SetupContext(DM dm, DM sw, AppCtx *user)
 
     if (user->efield_monitor == E_MONITOR_FULL) {
       PetscCall(PetscDrawCreate(comm, NULL, "Max Electric Field", 0, 0, 400, 300, &draw));
-      PetscCall(PetscDrawSetSave(draw, "ex2_Efield"));
+      PetscCall(PetscDrawSetSave(draw, "ex4_Efield"));
       PetscCall(PetscDrawSetFromOptions(draw));
     } else {
       PetscCall(PetscDrawOpenNull(comm, &draw));
@@ -381,7 +396,7 @@ static PetscErrorCode SetupContext(DM dm, DM sw, AppCtx *user)
     PetscCall(DMPlexGetHeightStratum(dm, 0, &cStart, &cEnd));
 
     PetscCall(PetscDrawCreate(comm, NULL, "monitor_initial_conditions_x", 0, 300, 400, 300, &drawic_x));
-    PetscCall(PetscDrawSetSave(drawic_x, "ex2_ic_x"));
+    PetscCall(PetscDrawSetSave(drawic_x, "ex4_ic_x"));
     PetscCall(PetscDrawSetFromOptions(drawic_x));
     PetscCall(PetscDrawHGCreate(drawic_x, (int)dim, &user->drawhgic_x));
     PetscCall(PetscDrawHGCalcStats(user->drawhgic_x, PETSC_TRUE));
@@ -392,7 +407,7 @@ static PetscErrorCode SetupContext(DM dm, DM sw, AppCtx *user)
     PetscCall(PetscDrawDestroy(&drawic_x));
 
     PetscCall(PetscDrawCreate(comm, NULL, "monitor_initial_conditions_v", 400, 300, 400, 300, &drawic_v));
-    PetscCall(PetscDrawSetSave(drawic_v, "ex9_ic_v"));
+    PetscCall(PetscDrawSetSave(drawic_v, "ex4_ic_v"));
     PetscCall(PetscDrawSetFromOptions(drawic_v));
     PetscCall(PetscDrawHGCreate(drawic_v, (int)dim, &user->drawhgic_v));
     PetscCall(PetscDrawHGCalcStats(user->drawhgic_v, PETSC_TRUE));
@@ -419,7 +434,7 @@ static PetscErrorCode SetupContext(DM dm, DM sw, AppCtx *user)
 
     PetscCall(PetscSNPrintf(title, PETSC_MAX_PATH_LEN, "Cell %" PetscInt_FMT ": Velocity Distribution", user->velocity_monitor));
     PetscCall(PetscDrawCreate(comm, NULL, title, 400, 300, 400, 300, &drawcell_v));
-    PetscCall(PetscDrawSetSave(drawcell_v, "ex2_cell_v"));
+    PetscCall(PetscDrawSetSave(drawcell_v, "ex4_cell_v"));
     PetscCall(PetscDrawSetFromOptions(drawcell_v));
     PetscCall(PetscDrawHGCreate(drawcell_v, (int)dim, &user->drawhgcell_v));
     PetscCall(PetscDrawHGCalcStats(user->drawhgcell_v, PETSC_TRUE));
@@ -435,7 +450,7 @@ static PetscErrorCode SetupContext(DM dm, DM sw, AppCtx *user)
     PetscDrawAxis axis;
 
     PetscCall(PetscDrawCreate(comm, NULL, "Particle Position", 0, 0, 400, 300, &draw));
-    PetscCall(PetscDrawSetSave(draw, "ex9_pos"));
+    PetscCall(PetscDrawSetSave(draw, "ex4_pos"));
     PetscCall(PetscDrawSetFromOptions(draw));
     PetscCall(PetscDrawSPCreate(draw, 10, &user->drawspX));
     PetscCall(PetscDrawDestroy(&draw));
@@ -451,7 +466,7 @@ static PetscErrorCode SetupContext(DM dm, DM sw, AppCtx *user)
 
     PetscCall(PetscDrawCreate(comm, NULL, "Electric_Field", 0, 0, 400, 300, &draw));
     PetscCall(PetscDrawSetFromOptions(draw));
-    PetscCall(PetscDrawSetSave(draw, "ex9_E_spatial"));
+    PetscCall(PetscDrawSetSave(draw, "ex4_E_spatial"));
     PetscCall(PetscDrawSPCreate(draw, 10, &user->drawspE));
     PetscCall(PetscDrawDestroy(&draw));
     PetscCall(PetscDrawSPSetDimension(user->drawspE, 1));
@@ -462,7 +477,7 @@ static PetscErrorCode SetupContext(DM dm, DM sw, AppCtx *user)
     PetscCall(PetscViewerDrawOpen(comm, NULL, "Charge Density", 0, 0, 400, 300, &user->viewerRho));
     PetscCall(PetscObjectSetOptionsPrefix((PetscObject)user->viewerRho, "rho_"));
     PetscCall(PetscViewerDrawGetDraw(user->viewerRho, 0, &draw));
-    PetscCall(PetscDrawSetSave(draw, "ex9_rho_spatial"));
+    PetscCall(PetscDrawSetSave(draw, "ex4_rho_spatial"));
     PetscCall(PetscViewerSetFromOptions(user->viewerRho));
     PetscCall(DMGetNamedGlobalVector(user->dmPot, "rho", &rho));
     PetscCall(PetscObjectSetName((PetscObject)rho, "charge_density"));
@@ -483,7 +498,7 @@ static PetscErrorCode SetupContext(DM dm, DM sw, AppCtx *user)
     PetscCall(PetscViewerDrawOpen(comm, NULL, "rhohat: Charge Density FT", 0, 0, 400, 300, &user->viewerRhoHat));
     PetscCall(PetscObjectSetOptionsPrefix((PetscObject)user->viewerRhoHat, "rhohat_"));
     PetscCall(PetscViewerDrawGetDraw(user->viewerRhoHat, 0, &draw));
-    PetscCall(PetscDrawSetSave(draw, "ex9_rho_ft"));
+    PetscCall(PetscDrawSetSave(draw, "ex4_rho_ft"));
     PetscCall(PetscViewerSetFromOptions(user->viewerRhoHat));
     PetscCall(DMGetNamedGlobalVector(user->dmPot, "rhohat", &rhohat));
     PetscCall(PetscObjectSetName((PetscObject)rhohat, "charge_density_ft"));
@@ -492,7 +507,7 @@ static PetscErrorCode SetupContext(DM dm, DM sw, AppCtx *user)
     PetscCall(PetscViewerDrawOpen(comm, NULL, "Potential", 400, 0, 400, 300, &user->viewerPhi));
     PetscCall(PetscObjectSetOptionsPrefix((PetscObject)user->viewerPhi, "phi_"));
     PetscCall(PetscViewerDrawGetDraw(user->viewerPhi, 0, &draw));
-    PetscCall(PetscDrawSetSave(draw, "ex9_phi_spatial"));
+    PetscCall(PetscDrawSetSave(draw, "ex4_phi_spatial"));
     PetscCall(PetscViewerSetFromOptions(user->viewerPhi));
     PetscCall(DMGetNamedGlobalVector(user->dmPot, "phi", &phi));
     PetscCall(PetscObjectSetName((PetscObject)phi, "potential"));
@@ -637,6 +652,265 @@ static PetscErrorCode computeFieldEnergy(DM dm, Vec u, PetscReal *En)
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+/* compute inverse error functions with maximum error of 2.35793 ulp
+   https://stackoverflow.com/questions/27229371/inverse-error-function-in-c */
+static float erfinvf(float a)
+{
+  float p, r, t;
+
+  t = fmaf(a, 0.0f - a, 1.0f);
+  t = PetscLogReal(t);
+  if (PetscAbsReal(t) > 6.125f) { // maximum ulp error = 2.35793
+    p =             3.03697567e-10f; //  0x1.4deb44p-32
+    p = fmaf(p, t,  2.93243101e-8f); //  0x1.f7c9aep-26
+    p = fmaf(p, t,  1.22150334e-6f); //  0x1.47e512p-20
+    p = fmaf(p, t,  2.84108955e-5f); //  0x1.dca7dep-16
+    p = fmaf(p, t,  3.93552968e-4f); //  0x1.9cab92p-12
+    p = fmaf(p, t,  3.02698812e-3f); //  0x1.8cc0dep-9
+    p = fmaf(p, t,  4.83185798e-3f); //  0x1.3ca920p-8
+    p = fmaf(p, t, -2.64646143e-1f); // -0x1.0eff66p-2
+    p = fmaf(p, t,  8.40016484e-1f); //  0x1.ae16a4p-1
+  } else { // maximum ulp error = 2.35002
+    p =             5.43877832e-9f;  //  0x1.75c000p-28
+    p = fmaf(p, t,  1.43285448e-7f); //  0x1.33b402p-23
+    p = fmaf(p, t,  1.22774793e-6f); //  0x1.499232p-20
+    p = fmaf(p, t,  1.12963626e-7f); //  0x1.e52cd2p-24
+    p = fmaf(p, t, -5.61530760e-5f); // -0x1.d70bd0p-15
+    p = fmaf(p, t, -1.47697632e-4f); // -0x1.35be90p-13
+    p = fmaf(p, t,  2.31468678e-3f); //  0x1.2f6400p-9
+    p = fmaf(p, t,  1.15392581e-2f); //  0x1.7a1e50p-7
+    p = fmaf(p, t, -2.32015476e-1f); // -0x1.db2aeep-3
+    p = fmaf(p, t,  8.86226892e-1f); //  0x1.c5bf88p-1
+  }
+  r = a * p;
+  return r;
+}
+
+/* To equalize weights, we use non-uniform velocity meshes
+    TODO Only works in 1D right now
+  We assume a simple normalized Gaussian distribution
+    f(x) = 1/sqrt{2 pi} e^{-x^2/2}.
+  If the mesh runs [-M, M] and has 2N bins, then the weight in each bin is
+    \int^{(b + 1) x/N - M}_{b x/N - M} f(x) dx
+  We want to transform x such that the weight is uniform in each bin. If we let
+    u = 1/sqrt{2 pi} \int^x_0 ds e^{-s^2 / 2}
+  so that
+    du = 1/sqrt{2 pi} e^{-x^2 / 2} dx
+  then our integral becomes
+      \int^{(b + 1) x/N - M}_{b x/N - M} 1/sqrt{2 pi} e^{-x^2/2} sqrt{2 pi} e^{x^2 / 2} du
+    = \int^{(b + 1) x/N - M}_{b x/N - M} du
+  which will be uniform for uniform spacing in u. We can express u in terms of the error function
+    u = 1/sqrt{2 pi} \int^x_0 ds e^{-s^2 / 2}
+      = erf(x / sqrt{2})
+  so that
+    x = sqrt{2} inverf(u)
+  Then
+    Delta u = erf(M / sqrt{2}) / N
+  and
+    x_b = sqrt{2} inverf(b Delta u)
+  Now if originally x_b = M (b/N - 1), then we can transform it using
+    x -> sqrt{2} inverf((x/M + 1) N Delta u - 1).
+*/
+static PetscErrorCode OptimizeVelocityGrid(DM sw, DM vdm)
+{
+  DM           cdm;
+  PetscSection s, gs;
+  Vec          coordinates, coordinatesLocal;
+  PetscScalar *al, *ag;
+  PetscReal    vmin[3], vmax[3], du;
+  PetscInt     dim, dimV, vStart, vEnd, N;
+  MPI_Comm     comm;
+
+  PetscFunctionBegin;
+  PetscCall(PetscObjectGetComm((PetscObject)sw, &comm));
+  PetscCall(DMGetDimension(sw, &dim));
+  // Optimize the velocity grid
+  PetscCall(DMGetDimension(vdm, &dimV));
+  PetscCall(DMGetCoordinateDM(vdm, &cdm));
+  PetscCall(DMGetLocalSection(cdm, &s));
+  PetscCall(DMGetGlobalSection(cdm, &gs));
+  PetscCall(DMPlexGetDepthStratum(vdm, 0, &vStart, &vEnd));
+  PetscCheck(dimV == dim, comm, PETSC_ERR_ARG_WRONG, "The swarm velocity dimension %" PetscInt_FMT " != %" PetscInt_FMT " velocity grid dimension", dim, dimV);
+  PetscCall(DMGetBoundingBox(vdm, vmin, vmax));
+  N  = (vEnd - vStart - 1) / 2;
+  du = PetscErfReal(vmax[0] / PETSC_SQRT2) / N;
+
+  PetscCall(DMGetCoordinatesLocal(vdm, &coordinatesLocal));
+  PetscCall(DMGetCoordinates(vdm, &coordinates));
+  PetscCall(VecGetArray(coordinatesLocal, &al));
+  PetscCall(VecGetArray(coordinates, &ag));
+  for (PetscInt v = vStart; v < vEnd; ++v) {
+    PetscInt  loff, goff;
+    PetscReal arg;
+
+    PetscCall(PetscSectionGetOffset(s, v, &loff));
+    PetscCall(PetscSectionGetOffset(gs, v, &goff));
+    arg = (al[loff] / vmax[0] + 1.) * N * du - 1.;
+    if (arg > -1. + PETSC_SQRT_MACHINE_EPSILON && arg < 1. - PETSC_SQRT_MACHINE_EPSILON) al[loff] = PETSC_SQRT2 * erfinvf(arg);
+    if (goff < 0) continue;
+    arg = (ag[goff] / vmax[0] + 1.) * N * du - 1.;
+    if (arg > -1. + PETSC_SQRT_MACHINE_EPSILON && arg < 1. - PETSC_SQRT_MACHINE_EPSILON) ag[goff] = PETSC_SQRT2 * erfinvf(arg);
+  }
+  PetscCall(VecRestoreArray(coordinatesLocal, &al));
+  PetscCall(VecRestoreArray(coordinates, &ag));
+  PetscCall(PetscGridHashDestroy(&((DM_Plex *)vdm->data)->lbox));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+static PetscErrorCode OptimizeRemapGrid(DM sw)
+{
+  DM            vdm, rdm, cdm;
+  DMSwarmCellDM celldm;
+  PetscSection  s, gs;
+  Vec           coordinates, coordinatesLocal;
+  PetscScalar  *al, *ag;
+  PetscReal     vmin[3], vmax[3], rmin[6], rmax[6], du;
+  PetscInt      dim, dimR, vStart, vEnd, N;
+  MPI_Comm      comm;
+
+  PetscFunctionBegin;
+  PetscCall(PetscObjectGetComm((PetscObject)sw, &comm));
+  PetscCall(DMGetDimension(sw, &dim));
+
+  PetscCall(DMSwarmGetCellDMByName(sw, "velocity", &celldm));
+  PetscCall(DMSwarmCellDMGetDM(celldm, &vdm));
+  PetscCall(DMPlexGetDepthStratum(vdm, 0, &vStart, &vEnd));
+  PetscCall(DMGetBoundingBox(vdm, vmin, vmax));
+  N  = (vEnd - vStart - 1) / 2;
+  du = PetscErfReal(vmax[0] / PETSC_SQRT2) / N;
+
+  // Optimize the remap grid
+  PetscCall(DMSwarmGetCellDMByName(sw, "remap", &celldm));
+  PetscCall(DMSwarmCellDMGetDM(celldm, &rdm));
+  PetscCall(DMGetDimension(rdm, &dimR));
+  PetscCall(DMGetCoordinateDM(rdm, &cdm));
+  PetscCall(DMGetLocalSection(cdm, &s));
+  PetscCall(DMGetGlobalSection(cdm, &gs));
+  PetscCall(DMPlexGetDepthStratum(rdm, 0, &vStart, &vEnd));
+  PetscCheck(dimR == dim + dim, comm, PETSC_ERR_ARG_WRONG, "The swarm velocity dimension %" PetscInt_FMT "^2 != %" PetscInt_FMT " remap grid dimension", dim, dimR);
+  PetscCall(DMGetBoundingBox(rdm, rmin, rmax));
+  PetscCall(DMGetCoordinatesLocal(rdm, &coordinatesLocal));
+  PetscCall(DMGetCoordinates(rdm, &coordinates));
+  PetscCall(VecGetArray(coordinatesLocal, &al));
+  PetscCall(VecGetArray(coordinates, &ag));
+  for (PetscInt v = vStart; v < vEnd; ++v) {
+    PetscInt  loff, goff;
+    PetscReal arg;
+
+    PetscCall(PetscSectionGetOffset(s, v, &loff));
+    PetscCall(PetscSectionGetOffset(gs, v, &goff));
+    arg = (al[loff + dim] / rmax[dim] + 1.) * N * du - 1.;
+    if (arg > -1. + PETSC_SQRT_MACHINE_EPSILON && arg < 1. - PETSC_SQRT_MACHINE_EPSILON) al[loff + dim] = PETSC_SQRT2 * erfinvf(arg);
+    if (goff < 0) continue;
+    arg = (ag[goff + dim] / rmax[dim] + 1.) * N * du - 1.;
+    if (arg > -1. + PETSC_SQRT_MACHINE_EPSILON && arg < 1. - PETSC_SQRT_MACHINE_EPSILON) ag[goff + dim] = PETSC_SQRT2 * erfinvf(arg);
+  }
+  PetscCall(VecRestoreArray(coordinatesLocal, &al));
+  PetscCall(VecRestoreArray(coordinates, &ag));
+  PetscCall(PetscGridHashDestroy(&((DM_Plex *)rdm->data)->lbox));
+  // Need an API for this
+  rdm->coordinates[1].dim = -1;
+  PetscCall(DMLocalizeCoordinates(rdm));
+  PetscCall(DMSwarmCellDMSetSort(celldm, NULL));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+// To avoid particle loss, we enlarge the velocity and remap grids if necessary
+static PetscErrorCode EnlargeVelocityGrids(DM sw)
+{
+  DM              vdm, rdm;
+  DMSwarmCellDM   celldm;
+  const PetscReal safetyFactor = 1.1;
+  PetscReal      *v, pvmin[3] = {0., 0., 0.}, pvmax[3] = {0., 0., 0.}, vmin[3], vmax[3], rmin[6], rmax[6], vfact = 1., rfact = 1.;
+  PetscInt        dim, Np, dimV, dimR;
+  MPI_Comm        comm;
+
+  PetscFunctionBegin;
+  PetscCall(PetscObjectGetComm((PetscObject)sw, &comm));
+  // Get velocity bounding box for particles
+  PetscCall(DMGetDimension(sw, &dim));
+  PetscCall(DMSwarmGetLocalSize(sw, &Np));
+  PetscCall(DMSwarmGetField(sw, "velocity", NULL, NULL, (void **)&v));
+  for (PetscInt p = 0; p < Np; ++p) {
+    for (PetscInt d = 0; d < dim; ++d) {
+      pvmin[d] = PetscMin(pvmax[d], v[p * dim + d]);
+      pvmax[d] = PetscMax(pvmax[d], v[p * dim + d]);
+    }
+  }
+  PetscCall(DMSwarmRestoreField(sw, "velocity", NULL, NULL, (void **)&v));
+  // Check for particles outside the velocity grid
+  PetscCall(DMSwarmGetCellDMByName(sw, "velocity", &celldm));
+  PetscCall(DMSwarmCellDMGetDM(celldm, &vdm));
+  PetscCall(DMGetDimension(vdm, &dimV));
+  PetscCheck(dimV == dim, comm, PETSC_ERR_ARG_WRONG, "The swarm velocity dimension %" PetscInt_FMT " != %" PetscInt_FMT " velocity grid dimension", dim, dimV);
+  PetscCall(DMGetBoundingBox(vdm, vmin, vmax));
+  for (PetscInt d = 0; d < dim; ++d) {
+    vfact = PetscMax(vfact, pvmax[d] / vmax[d]);
+    vfact = PetscMax(vfact, pvmin[d] / vmin[d]);
+  }
+  if (vfact > 1.) {
+    Vec coordinates, coordinatesLocal;
+
+    vfact *= safetyFactor;
+    PetscCall(PetscPrintf(PETSC_COMM_SELF, "Expanding velocity grid by %g\n", vfact));
+    PetscCall(DMGetCoordinatesLocal(vdm, &coordinatesLocal));
+    PetscCall(DMGetCoordinates(vdm, &coordinates));
+    PetscCall(VecScale(coordinatesLocal, vfact));
+    PetscCall(VecScale(coordinates, vfact));
+    PetscCall(PetscGridHashDestroy(&((DM_Plex *)vdm->data)->lbox));
+    PetscCall(DMSwarmCellDMSetSort(celldm, NULL));
+  }
+  // Check for particles outside the remap grid
+  PetscCall(DMSwarmGetCellDMByName(sw, "remap", &celldm));
+  PetscCall(DMSwarmCellDMGetDM(celldm, &rdm));
+  PetscCall(DMGetDimension(rdm, &dimR));
+  PetscCheck(dimR == dim + dim, comm, PETSC_ERR_ARG_WRONG, "The swarm velocity dimension %" PetscInt_FMT "^2 != %" PetscInt_FMT " remap grid dimension", dim, dimR);
+  PetscCall(DMGetBoundingBox(rdm, rmin, rmax));
+  for (PetscInt d = 0; d < dim; ++d) {
+    if (PetscAbsReal(rmax[dim + d] - vmax[d]) > PETSC_SMALL) {
+      PetscCall(PetscPrintf(PETSC_COMM_SELF, "vmin:"));
+      for (PetscInt e = 0; e < dim; ++e) PetscCall(PetscPrintf(PETSC_COMM_SELF, " %g", vmin[e]));
+      PetscCall(PetscPrintf(PETSC_COMM_SELF, "\n"));
+      PetscCall(PetscPrintf(PETSC_COMM_SELF, "vmax:"));
+      for (PetscInt e = 0; e < dim; ++e) PetscCall(PetscPrintf(PETSC_COMM_SELF, " %g", vmax[e]));
+      PetscCall(PetscPrintf(PETSC_COMM_SELF, "\n"));
+      PetscCall(PetscPrintf(PETSC_COMM_SELF, "rmin:"));
+      for (PetscInt e = 0; e < dim; ++e) PetscCall(PetscPrintf(PETSC_COMM_SELF, " %g", rmin[dim + e]));
+      PetscCall(PetscPrintf(PETSC_COMM_SELF, "\n"));
+      PetscCall(PetscPrintf(PETSC_COMM_SELF, "rmax:"));
+      for (PetscInt e = 0; e < dim; ++e) PetscCall(PetscPrintf(PETSC_COMM_SELF, " %g", rmax[dim + e]));
+      PetscCall(PetscPrintf(PETSC_COMM_SELF, "\n"));
+    }
+    PetscCheck(PetscAbsReal(rmax[dim + d] - vmax[d]) < PETSC_SMALL, comm, PETSC_ERR_PLIB, "Bounding boxes are different");
+    PetscCheck(PetscAbsReal(rmin[dim + d] - vmin[d]) < PETSC_SMALL, comm, PETSC_ERR_PLIB, "Bounding boxes are different");
+    rfact = PetscMax(rfact, pvmax[d] / rmax[dim + d]);
+    rfact = PetscMax(rfact, pvmin[d] / rmin[dim + d]);
+  }
+  if (rfact > 1.) {
+    Vec coordinates, coordinatesLocal;
+
+    rfact *= safetyFactor;
+    PetscCheck(PetscAbsReal(rfact - vfact) < PETSC_SMALL, comm, PETSC_ERR_PLIB, "Factors are different");
+    PetscCall(PetscPrintf(PETSC_COMM_SELF, "Expanding remap grid by %g\n", rfact));
+    PetscCall(DMGetCoordinatesLocal(rdm, &coordinatesLocal));
+    PetscCall(DMGetCoordinates(rdm, &coordinates));
+    for (PetscInt d = 0; d < dim; ++d) {
+      PetscCall(VecStrideScale(coordinatesLocal, dim + d, rfact));
+      PetscCall(VecStrideScale(coordinates, dim + d, rfact));
+    }
+    PetscCall(DMGetCellCoordinatesLocal(rdm, &coordinatesLocal));
+    PetscCall(DMGetCellCoordinates(rdm, &coordinates));
+    if (coordinatesLocal) {
+      for (PetscInt d = 0; d < dim; ++d) {
+        PetscCall(VecStrideScale(coordinatesLocal, dim + d, rfact));
+        PetscCall(VecStrideScale(coordinates, dim + d, rfact));
+      }
+    }
+    PetscCall(PetscGridHashDestroy(&((DM_Plex *)rdm->data)->lbox));
+    PetscCall(DMSwarmCellDMSetSort(celldm, NULL));
+  }
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
 static PetscErrorCode computeVelocityFEMMoments(DM sw, PetscReal moments[], AppCtx *user)
 {
   DMSwarmCellDM celldm;
@@ -750,7 +1024,7 @@ static PetscErrorCode ComputeLogEmaxResidual(Tao tao, Vec x, Vec res, void *user
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
-// The Jacobian of the residual J = dr(x)/dx
+// The Jacobian of the residual J = dr(x)/dp
 static PetscErrorCode ComputeLogEmaxJacobian(Tao tao, Vec x, Mat J, Mat Jpre, void *user)
 {
   EmaxCtx           *ctx = (EmaxCtx *)user;
@@ -776,6 +1050,47 @@ static PetscErrorCode ComputeLogEmaxJacobian(Tao tao, Vec x, Mat J, Mat Jpre, vo
   }
   PetscCall(MatDenseRestoreArray(J, &jac));
   PetscCall(MatViewFromOptions(J, NULL, "-emax_jac_view"));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+// Our model is E_max(t) = A t + b
+static PetscErrorCode ComputeLogEmaxResidual_TwoStream(Tao tao, Vec x, Vec res, void *user)
+{
+  EmaxCtx           *ctx = (EmaxCtx *)user;
+  const PetscScalar *a;
+  PetscScalar       *F;
+  PetscReal          A, b;
+
+  PetscFunctionBegin;
+  PetscCall(VecGetArrayRead(x, &a));
+  PetscCall(VecGetArray(res, &F));
+  b = PetscRealPart(a[0]);
+  A = PetscRealPart(a[1]);
+  PetscCall(VecRestoreArrayRead(x, &a));
+  for (PetscInt i = ctx->s; i < ctx->e; ++i) {
+    F[i - ctx->s] = ctx->Emax[i] - (A * ctx->t[i] + b);
+    PetscCall(PetscPrintf(PETSC_COMM_SELF, "%d: %g = %g - (%g * %g + %g)\n", i - ctx->s, F[i - ctx->s], ctx->Emax[i], A, ctx->t[i], b));
+  }
+  PetscCall(VecRestoreArray(res, &F));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+// The Jacobian of the residual J = dr(x)/dp
+static PetscErrorCode ComputeLogEmaxJacobian_TwoStream(Tao tao, Vec x, Mat J, Mat Jpre, void *user)
+{
+  EmaxCtx       *ctx = (EmaxCtx *)user;
+  PetscScalar   *jac;
+  const PetscInt n = ctx->e - ctx->s;
+
+  PetscFunctionBegin;
+  PetscCall(MatDenseGetArray(J, &jac));
+  for (PetscInt i = 0; i < n; ++i) {
+    const PetscInt k = i + ctx->s;
+
+    jac[0 * n + i] = -1.;
+    jac[1 * n + i] = -ctx->t[k];
+  }
+  PetscCall(MatDenseRestoreArray(J, &jac));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -842,7 +1157,7 @@ static PetscErrorCode MonitorEField(TS ts, PetscInt step, PetscReal t, Vec U, vo
 
     PetscCall(PetscDrawLGDraw(user->drawlgE));
     PetscCall(PetscDrawLGGetDraw(user->drawlgE, &draw));
-    PetscCall(PetscDrawSave(draw));
+    if (user->saveOutput) PetscCall(PetscDrawSave(draw));
 
     PetscCall(DMSwarmComputeMoments(sw, "velocity", "w_q", pmoments));
     PetscCall(PetscPrintf(comm, "E: %f\t%+e\t%e\t%f\t%20.15e\t%f\t%f\t%f\t%20.15e\t%20.15e\t%20.15e\t%" PetscInt_FMT "\t(%" PetscInt_FMT ")\n", (double)t, (double)sum, (double)Enorm, (double)lgEnorm, (double)Emax, (double)lgEmax, (double)chargesum, (double)pmoments[0], (double)pmoments[1], (double)pmoments[1 + dim], (double)PetscSqrtReal(intESq), gNp, step));
@@ -850,34 +1165,47 @@ static PetscErrorCode MonitorEField(TS ts, PetscInt step, PetscReal t, Vec U, vo
   }
 
   // Compute decay rate and frequency
-  PetscCall(PetscDrawLGGetData(user->drawlgE, NULL, &user->emaxCtx.e, &user->emaxCtx.t, (const PetscReal **)&user->emaxCtx.Emax));
-  if (!rank && !(user->emaxCtx.e % user->emaxCtx.per)) {
+  PetscCall(PetscDrawLGGetData(user->drawlgE, NULL, &user->emaxCtx.e, &user->emaxCtx.t, &user->emaxCtx.Emax));
+  if (user->emaxCtx.el >= 0) user->emaxCtx.e = PetscMin(user->emaxCtx.e, user->emaxCtx.el);
+  if (!rank && (user->emaxCtx.e > user->emaxCtx.s + 1) && !(user->emaxCtx.e % user->emaxCtx.per)) {
     Tao          tao;
     Mat          J;
     Vec          x, r;
     PetscScalar *a;
+    PetscInt     Npm    = user->two_stream ? 2 : 4;
     PetscBool    fitLog = PETSC_TRUE, debug = PETSC_FALSE;
 
     PetscCall(TaoCreate(PETSC_COMM_SELF, &tao));
     PetscCall(TaoSetOptionsPrefix(tao, "emax_"));
-    PetscCall(VecCreateSeq(PETSC_COMM_SELF, 4, &x));
+    PetscCall(VecCreateSeq(PETSC_COMM_SELF, Npm, &x));
     PetscCall(TaoSetSolution(tao, x));
     PetscCall(VecCreateSeq(PETSC_COMM_SELF, user->emaxCtx.e - user->emaxCtx.s, &r));
-    if (fitLog) PetscCall(TaoSetResidualRoutine(tao, r, ComputeLogEmaxResidual, &user->emaxCtx));
-    else PetscCall(TaoSetResidualRoutine(tao, r, ComputeEmaxResidual, &user->emaxCtx));
-    PetscCall(VecDestroy(&r));
-    PetscCall(MatCreateSeqDense(PETSC_COMM_SELF, user->emaxCtx.e - user->emaxCtx.s, 4, NULL, &J));
-    if (fitLog) PetscCall(TaoSetJacobianResidualRoutine(tao, J, J, ComputeLogEmaxJacobian, &user->emaxCtx));
-    else PetscCall(TaoSetJacobianResidualRoutine(tao, J, J, ComputeEmaxJacobian, &user->emaxCtx));
-    PetscCall(MatDestroy(&J));
-    PetscCall(TaoSetFromOptions(tao));
+    PetscCall(MatCreateSeqDense(PETSC_COMM_SELF, user->emaxCtx.e - user->emaxCtx.s, Npm, NULL, &J));
     PetscCall(VecGetArray(x, &a));
-    a[0] = 0.02;
-    a[1] = 0.15;
-    a[2] = 1.4;
-    a[3] = 0.45;
+    if (user->two_stream) {
+      if (fitLog) PetscCall(TaoSetResidualRoutine(tao, r, ComputeLogEmaxResidual_TwoStream, &user->emaxCtx));
+      if (fitLog) PetscCall(TaoSetJacobianResidualRoutine(tao, J, J, ComputeLogEmaxJacobian_TwoStream, &user->emaxCtx));
+      a[0] = 1.;
+      a[1] = -0.1;
+    } else {
+      if (fitLog) PetscCall(TaoSetResidualRoutine(tao, r, ComputeLogEmaxResidual, &user->emaxCtx));
+      else PetscCall(TaoSetResidualRoutine(tao, r, ComputeEmaxResidual, &user->emaxCtx));
+      PetscCall(VecDestroy(&r));
+      if (fitLog) PetscCall(TaoSetJacobianResidualRoutine(tao, J, J, ComputeLogEmaxJacobian, &user->emaxCtx));
+      else PetscCall(TaoSetJacobianResidualRoutine(tao, J, J, ComputeEmaxJacobian, &user->emaxCtx));
+      PetscCall(MatDestroy(&J));
+      a[0] = 0.02;
+      a[1] = 0.15;
+      a[2] = 1.4;
+      a[3] = 0.45;
+    }
     PetscCall(VecRestoreArray(x, &a));
-    PetscCall(TaoSolve(tao));
+    PetscCall(TaoSetFromOptions(tao));
+    if (user->two_stream) {
+      PetscCall(VecGetArray(x, &a));
+      PetscCall(PetscLinearRegression(user->emaxCtx.e - user->emaxCtx.s, &user->emaxCtx.t[user->emaxCtx.s], &user->emaxCtx.Emax[user->emaxCtx.s], &a[1], &a[0]));
+      PetscCall(VecRestoreArray(x, &a));
+    } else PetscCall(TaoSolve(tao));
     if (debug) {
       PetscCall(PetscPrintf(PETSC_COMM_SELF, "t = ["));
       for (PetscInt i = 0; i < user->emaxCtx.e; ++i) {
@@ -902,9 +1230,14 @@ static PetscErrorCode MonitorEField(TS ts, PetscInt step, PetscReal t, Vec U, vo
     user->omega = a[2];
     user->phi   = a[3];
     if (user->efield_monitor == E_MONITOR_FULL) {
-      PetscCall(PetscPrintf(PETSC_COMM_SELF, "Emax Fit: gamma %g omega %g C %g phi %g\n", a[1], a[2], a[0], a[3]));
+      if (user->two_stream) {
+        PetscCall(PetscPrintf(PETSC_COMM_SELF, "Emax Fit: A %g b %g\n", a[1], a[0]));
+        PetscCall(PetscSNPrintf(title, PETSC_MAX_PATH_LEN, "Max Electric Field A %.4g b %.4g", a[1], a[0]));
+      } else {
+        PetscCall(PetscPrintf(PETSC_COMM_SELF, "Emax Fit: gamma %g omega %g C %g phi %g\n", a[1], a[2], a[0], a[3]));
+        PetscCall(PetscSNPrintf(title, PETSC_MAX_PATH_LEN, "Max Electric Field gamma %.4g omega %.4g", a[1], a[2]));
+      }
       PetscCall(PetscDrawLGGetDraw(user->drawlgE, &draw));
-      PetscCall(PetscSNPrintf(title, PETSC_MAX_PATH_LEN, "Max Electric Field gamma %.4g omega %.4g", a[1], a[2]));
       PetscCall(PetscDrawSetTitle(draw, title));
       PetscCall(PetscDrawLGGetAxis(user->drawlgE, &axis));
       PetscCall(PetscDrawAxisSetLabels(axis, title, "time", "E_max"));
@@ -1130,7 +1463,7 @@ static PetscErrorCode ComputeMomentFields_Swarm(TS ts)
     PetscDraw draw;
 
     PetscCall(PetscDrawLGGetDraw(user->drawlgMomRes, &draw));
-    PetscCall(PetscDrawSave(draw));
+    if (user->saveOutput) PetscCall(PetscDrawSave(draw));
   }
 
   if (1) {
@@ -1279,9 +1612,9 @@ PetscErrorCode MonitorInitialConditions(TS ts, PetscInt step, PetscReal t, Vec U
     PetscCall(DMSwarmRestoreField(sw, "w_q", NULL, NULL, (void **)&weight));
 
     PetscCall(PetscDrawHGDraw(user->drawhgic_x));
-    PetscCall(PetscDrawHGSave(user->drawhgic_x));
+    if (user->saveOutput) PetscCall(PetscDrawHGSave(user->drawhgic_x));
     PetscCall(PetscDrawHGDraw(user->drawhgic_v));
-    PetscCall(PetscDrawHGSave(user->drawhgic_v));
+    if (user->saveOutput) PetscCall(PetscDrawHGSave(user->drawhgic_v));
   }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -1379,7 +1712,7 @@ PetscErrorCode MonitorVelocity(TS ts, PetscInt step, PetscReal t, Vec U, void *c
   PetscCall(VecDestroy(&ks));
 
   PetscCall(PetscDrawHGDraw(user->drawhgcell_v));
-  PetscCall(PetscDrawHGSave(user->drawhgcell_v));
+  if (user->saveOutput) PetscCall(PetscDrawHGSave(user->drawhgcell_v));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -1435,7 +1768,28 @@ static PetscErrorCode MonitorPositions_2D(TS ts, PetscInt step, PetscReal t, Vec
     PetscCall(PetscDrawSPDraw(user->drawspX, PETSC_TRUE));
     PetscDraw draw;
     PetscCall(PetscDrawSPGetDraw(user->drawspX, &draw));
-    PetscCall(PetscDrawSave(draw));
+    if (user->saveOutput) PetscCall(PetscDrawSave(draw));
+    if (user->drawPosGrid) {
+      DMSwarmCellDM celldm;
+      DM            rdm;
+      PetscInt      cStart, cEnd;
+
+      PetscCall(DMSwarmGetCellDMByName(sw, "remap", &celldm));
+      PetscCall(DMSwarmCellDMGetDM(celldm, &rdm));
+      PetscCall(DMPlexGetHeightStratum(rdm, 0, &cStart, &cEnd));
+      for (PetscInt c = cStart; c < cEnd; ++c) {
+        PetscScalar       *coords = NULL;
+        const PetscScalar *coords_arr;
+        PetscInt           numCoords;
+        PetscBool          isDG;
+
+        PetscCall(DMPlexGetCellCoordinates(rdm, c, &isDG, &numCoords, &coords_arr, &coords));
+        PetscCall(DMPlexDrawCell(rdm, draw, PETSC_DETERMINE, -2, c, coords));
+        PetscCall(DMPlexRestoreCellCoordinates(rdm, c, &isDG, &numCoords, &coords_arr, &coords));
+      }
+      PetscCall(PetscDrawFlush(draw));
+      PetscCall(PetscDrawPause(draw));
+    }
     PetscCall(DMSwarmSortRestoreAccess(sw));
     PetscCall(DMSwarmRestoreField(sw, DMSwarmPICField_coor, NULL, NULL, (void **)&x));
     PetscCall(DMSwarmRestoreField(sw, "w_q", NULL, NULL, (void **)&weight));
@@ -1487,7 +1841,7 @@ static PetscErrorCode MonitorPoisson(TS ts, PetscInt step, PetscReal t, Vec U, v
       }
       PetscCall(PetscDrawSPDraw(user->drawspE, PETSC_TRUE));
       PetscCall(PetscDrawSPGetDraw(user->drawspE, &draw));
-      PetscCall(PetscDrawSave(draw));
+      if (user->saveOutput) PetscCall(PetscDrawSave(draw));
       PetscCall(DMSwarmSortRestoreAccess(sw));
       PetscCall(DMSwarmRestoreField(sw, DMSwarmPICField_coor, NULL, NULL, (void **)&x));
       PetscCall(DMSwarmRestoreField(sw, "w_q", NULL, NULL, (void **)&weight));
@@ -2061,6 +2415,7 @@ PetscErrorCode PetscPDFCosine2D(const PetscReal x[], const PetscReal scale[], Pe
 
 static PetscErrorCode CreateVelocityDM(DM sw, DM *vdm)
 {
+  AppCtx        *user;
   PetscFE        fe;
   DMPolytopeType ct;
   PetscInt       dim, cStart;
@@ -2071,6 +2426,8 @@ static PetscErrorCode CreateVelocityDM(DM sw, DM *vdm)
   PetscCall(DMSetType(*vdm, DMPLEX));
   PetscCall(DMPlexSetOptionsPrefix(*vdm, prefix));
   PetscCall(DMSetFromOptions(*vdm));
+  PetscCall(DMGetApplicationContext(sw, (void **)&user));
+  if (user->optimizeVelGrid) OptimizeVelocityGrid(sw, *vdm);
   PetscCall(PetscObjectSetName((PetscObject)*vdm, "velocity"));
   PetscCall(DMViewFromOptions(*vdm, NULL, "-dm_view"));
 
@@ -2175,11 +2532,14 @@ static PetscErrorCode InitializeParticles_Centroid(DM sw)
     PetscCall(DMPlexComputeCellGeometryFVM(xdm, cell, &volume, centroid, NULL));
     for (PetscInt s = 0; s < Ns; ++s) {
       for (PetscInt q = 0; q < Npc / Ns; ++q) {
-        const PetscInt p = pidx[q * Ns + s];
+        const PetscInt vcell = q + vcStart;
+        const PetscInt p     = pidx[q * Ns + s];
+        PetscReal      vcentroid[3];
 
+        PetscCall(DMPlexComputeCellGeometryFVM(vdm, vcell, NULL, vcentroid, NULL));
         for (PetscInt d = 0; d < dim; ++d) {
           x[p * dim + d] = centroid[d];
-          v[p * dim + d] = vmin[0] + (q + 0.5) * ((vmax[0] - vmin[0]) / (Npc / Ns));
+          v[p * dim + d] = vcentroid[d];
         }
         if (debug > 1) {
           PetscCall(PetscPrintf(PETSC_COMM_SELF, "Particle %4" PetscInt_FMT " ", p));
@@ -2221,6 +2581,7 @@ static PetscErrorCode InitializeParticles_Centroid(DM sw)
 */
 static PetscErrorCode InitializeWeights(DM sw, PetscReal totalWeight, PetscProbFn *func, const PetscReal param[])
 {
+  AppCtx          *user;
   DM               xdm, vdm;
   DMSwarmCellDM    celldm;
   PetscScalar     *weight;
@@ -2236,6 +2597,7 @@ static PetscErrorCode InitializeWeights(DM sw, PetscReal totalWeight, PetscProbF
 
   PetscFunctionBegin;
   PetscCall(PetscObjectGetComm((PetscObject)sw, &comm));
+  PetscCall(DMGetApplicationContext(sw, (void **)&user));
   PetscCallMPI(MPI_Comm_rank(comm, &rank));
   PetscCall(DMGetDimension(sw, &dim));
   PetscCall(DMSwarmGetCellDM(sw, &xdm));
@@ -2294,11 +2656,19 @@ static PetscErrorCode InitializeWeights(DM sw, PetscReal totalWeight, PetscProbF
       PetscBool          visDG;
 
       PetscCall(DMPlexGetCellCoordinates(vdm, vc, &visDG, &vNc, &varray, &vcoords));
-      // TODO: Fix 2 stream Ask Joe
-      //   Two stream function from 1/2pi v^2 e^(-v^2/2)
-      //   vw = 1. / (PetscSqrtReal(2 * PETSC_PI)) * (((coords_v[0] * PetscExpReal(-PetscSqr(coords_v[0]) / 2.)) - (coords_v[1] * PetscExpReal(-PetscSqr(coords_v[1]) / 2.)))) - 0.5 * PetscErfReal(coords_v[0] / PetscSqrtReal(2.)) + 0.5 * (PetscErfReal(coords_v[1] / PetscSqrtReal(2.)));
-      vw = 0.5 * (PetscErfReal(vcoords[1] / PetscSqrtReal(2.)) - PetscErfReal(vcoords[0] / PetscSqrtReal(2.)));
+      if (user->two_stream) {
+        const PetscReal v_th  = 1.0;
+        const PetscReal sigma = v_th * PetscSqrtReal(2.);
+        const PetscReal v0    = user->two_stream_v0; // beam speed
+        const PetscReal zP0   = vcoords[0] - v0;     // positive beam argument for bottom
+        const PetscReal zP1   = vcoords[1] - v0;     // positive beam argument for top
+        const PetscReal zN0   = vcoords[0] + v0;     // negative beam argument for bottom
+        const PetscReal zN1   = vcoords[1] + v0;     // negative beam argument for top
 
+        vw = 0.25 * ((PetscErfReal(zP1 / sigma) - PetscErfReal(zP0 / sigma)) + (PetscErfReal(zN1 / sigma) - PetscErfReal(zN0 / sigma)));
+      } else {
+        vw = 0.5 * (PetscErfReal(vcoords[1] / PetscSqrtReal(2.)) - PetscErfReal(vcoords[0] / PetscSqrtReal(2.)));
+      }
       weight[p] = totalWeight * vw * xw;
       pwtot += weight[p];
       PetscCheck(weight[p] <= 10., PETSC_COMM_SELF, PETSC_ERR_ARG_WRONG, "Particle %" PetscInt_FMT " weight exceeded 1: %g, %g, %g", p, xw, vw, totalWeight);
@@ -2458,6 +2828,16 @@ static PetscErrorCode CreateSwarm(DM dm, AppCtx *user, DM *sw)
 
   PetscCall(DMSetFromOptions(*sw));
   PetscCall(DMSetUp(*sw));
+
+  if (user->optimizeVelGrid) {
+    DMSwarmCellDM celldm;
+    DM            rdm;
+
+    PetscCall(OptimizeRemapGrid(*sw));
+    PetscCall(DMSwarmGetCellDMByName(*sw, "remap", &celldm));
+    PetscCall(DMSwarmCellDMGetDM(celldm, &rdm));
+    PetscCall(DMViewFromOptions(rdm, NULL, "-dm_view"));
+  }
 
   PetscCall(DMSwarmSetCellDMActive(*sw, "space"));
   user->swarm = *sw;
@@ -3319,6 +3699,7 @@ static PetscErrorCode MigrateParticles(TS ts)
     PetscCall(TSGetTime(ts, &ptime));
     if (ctx->efield_monitor) PetscCall(MonitorEField(ts, step, ptime, NULL, ctx));
     if (ctx->poisson_monitor) PetscCall(MonitorPoisson(ts, step, ptime, NULL, ctx));
+    PetscCall(EnlargeVelocityGrids(sw));
     PetscCall(DMSwarmRemap(sw));
     ctx->validE = PETSC_FALSE;
   }
@@ -3445,7 +3826,7 @@ int main(int argc, char **argv)
           -ts_dt 0.03 -ts_max_steps 2 -ts_max_time 100 \
           -emax_tao_type brgn -emax_tao_max_it 100 -emax_tao_brgn_regularization_type l2pure \
             -emax_tao_brgn_regularizer_weight 1e-5 -tao_brgn_subsolver_tao_bnk_ksp_rtol 1e-12 \
-            -emax_start_step 1 -emax_solve_step 1 \
+            -emax_start_step 0 -emax_solve_step 1 \
           -output_step 1 -efield_monitor quiet
 
     test:
@@ -3455,5 +3836,10 @@ int main(int argc, char **argv)
     test:
       suffix: landau_damping_1d_dg
       args: -ts_type discgrad -ts_discgrad_type average -snes_type qn
+
+    test:
+      suffix: equilibrium_1d
+      args: -dm_plex_box_faces 8 -vdm_plex_box_faces 8 -remap_dm_plex_box_faces 4,4 \
+            -cosine_coefficients 0.0 -remap_freq 2 -opt_vel_grid
 
 TEST*/

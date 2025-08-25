@@ -1,0 +1,13 @@
+dim = 1	totalWeight = 12.566400, user->charges[species[0]] = -1.000000	totalCharge = -12.566400, Total Area = 12.566400
+sigma: 1.
+(x0,v0,t0,m0,q0,phi0): (1.000000e+00, 1.000000e+00, 1.000000e+00, 1.000000e+00, 1.000000e+00, 0.000000e+00) - (P, V) = (1.000000e+00, 1.000000e+00)
+========== PFAK u_f ==========
+Mom 0: 12.5664
+Mom x: 78.9572
+Mom v: 6.58451e-11
+Mom 2: 35.7696
+Regular layout using 4 particles per cell
+========== Remapped ==========
+Mom 0: 12.5664 --> 12.5664
+Mom 1: 6.58428e-11 --> 6.58442e-11
+Mom 2: 43.6253 --> 41.8754
