@@ -3,6 +3,8 @@
 */
 #include <petsc/private/pcmgimpl.h> /*I "petscksp.h" I*/
 #include <petsc/private/kspimpl.h>
+#include <petsc/private/dmimpl.h>
+#include <petsc/private/snesimpl.h>
 #include <petscdm.h>
 PETSC_INTERN PetscErrorCode PCPreSolveChangeRHS(PC, PetscBool *);
 
@@ -750,7 +752,7 @@ PetscErrorCode PCSetFromOptions_MG(PC pc, PetscOptionItems PetscOptionsObject)
   /* Check option consistency */
   PetscCall(PCMGGetGalerkin(pc, &gtype));
   PetscCall(PCMGGetAdaptInterpolation(pc, &flg));
-  PetscCheck(!flg || !(gtype >= PC_MG_GALERKIN_NONE), PetscObjectComm((PetscObject)pc), PETSC_ERR_ARG_INCOMP, "Must use Galerkin coarse operators when adapting the interpolator");
+  //PetscCheck(!flg || !(gtype >= PC_MG_GALERKIN_NONE), PetscObjectComm((PetscObject)pc), PETSC_ERR_ARG_INCOMP, "Must use Galerkin coarse operators when adapting the interpolator");
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -846,11 +848,57 @@ PetscErrorCode PCView_MG(PC pc, PetscViewer viewer)
 
 #include <petsc/private/kspimpl.h>
 
+typedef struct {
+    Mat P;
+    Mat W;
+    DM  dm;
+} MSctx;
+
+static PetscErrorCode ComputePtAP_Mult(Mat F, Vec u, Vec f)
+{
+  DM cdm;
+  KSP ksp;
+  SNES dmsnes;
+  Vec  tmp1, tmp2;
+  PC   pc;
+  MSctx *ctx;
+  PetscInt locsize;
+
+  PetscFunctionBeginUser;
+  PetscCall(MatShellGetContext(F, &ctx));
+  PetscCall(DMGetCoarseDM(ctx->dm, &cdm));
+  PetscCall(DMCreateGlobalVector(ctx->dm, &tmp1));
+  PetscCall(DMCreateGlobalVector(ctx->dm, &tmp2));
+  PetscCall(MatViewFromOptions(ctx->P, NULL, "-interpolator_view"));
+  PetscCall(MatMult(ctx->P, u, tmp1));
+  PetscCall(MatMult(ctx->W, tmp1, tmp2));
+  PetscCall(MatMultTranspose(ctx->P, tmp2, f));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+
+static PetscErrorCode SetUpPtAP(DM dm, PC pc, MSctx *ctx, Mat *RestrictionOperator)
+{
+  Vec      u;
+  PetscInt locSize = 8*8*8*8*12;
+
+  PetscFunctionBegin;
+  PetscCall(PCMGGetRestriction(pc, 1, &ctx->P));
+  ctx->dm = dm;
+  PetscCall(MatCreateShell(PETSC_COMM_WORLD, locSize/16, locSize/16, PETSC_DECIDE, PETSC_DECIDE, &ctx, RestrictionOperator));
+  PetscCall(MatShellSetOperation(*RestrictionOperator, MATOP_MULT, (void (*)(void))ComputePtAP_Mult));
+  PetscCall(MatSetDM(*RestrictionOperator, dm));
+  PetscCall(MatShellSetContext(*RestrictionOperator, ctx));
+//  PetscCall(VecDestroy(&u));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
 /*
     Calls setup for the KSP on each level
 */
 PetscErrorCode PCSetUp_MG(PC pc)
 {
+  MSctx          msctx;
   PC_MG         *mg       = (PC_MG *)pc->data;
   PC_MG_Levels **mglevels = mg->levels;
   PetscInt       i, n;
@@ -1002,6 +1050,7 @@ PetscErrorCode PCSetUp_MG(PC pc)
         kdm->ops->computerhs = NULL;
         kdm->rhsctx          = NULL;
         if (!mglevels[i + 1]->interpolate) {
+          PetscPrintf(PETSC_COMM_WORLD, "Interpolation set by user not used. Creating interpolation.\n");
           PetscCall(DMCreateInterpolation(dms[i], dms[i + 1], &p, &rscale));
           PetscCall(PCMGSetInterpolation(pc, i + 1, p));
           if (rscale) PetscCall(PCMGSetRScale(pc, i + 1, rscale));
@@ -1010,16 +1059,19 @@ PetscErrorCode PCSetUp_MG(PC pc)
         }
         PetscCall(DMHasCreateRestriction(dms[i], &dmhasrestrict));
         if (dmhasrestrict && !mglevels[i + 1]->restrct) {
+          PetscPrintf(PETSC_COMM_WORLD, "Restriction set by user not used. Creating restriction.\n");
           PetscCall(DMCreateRestriction(dms[i], dms[i + 1], &p));
           PetscCall(PCMGSetRestriction(pc, i + 1, p));
           PetscCall(MatDestroy(&p));
         }
+        #if 0
         PetscCall(DMHasCreateInjection(dms[i], &dmhasinject));
         if (dmhasinject && !mglevels[i + 1]->inject) {
           PetscCall(DMCreateInjection(dms[i], dms[i + 1], &p));
           PetscCall(PCMGSetInjection(pc, i + 1, p));
           PetscCall(MatDestroy(&p));
         }
+        #endif
       }
 
       for (i = n - 2; i > -1; i--) PetscCall(DMDestroy(&dms[i]));
@@ -1042,6 +1094,7 @@ PetscErrorCode PCSetUp_MG(PC pc)
       if (reuse == MAT_REUSE_MATRIX) PetscCall(KSPGetOperators(mglevels[i]->smoothd, &A, &B));
       if (doA) PetscCall(MatGalerkin(mglevels[i + 1]->restrct, dA, mglevels[i + 1]->interpolate, reuse, 1.0, &A));
       if (doB) PetscCall(MatGalerkin(mglevels[i + 1]->restrct, dB, mglevels[i + 1]->interpolate, reuse, 1.0, &B));
+
       /* the management of the PetscObjectReference() and PetscObjecDereference() below is rather delicate */
       if (!doA && dAeqdB) {
         if (reuse == MAT_INITIAL_MATRIX) PetscCall(PetscObjectReference((PetscObject)B));
@@ -1067,6 +1120,17 @@ PetscErrorCode PCSetUp_MG(PC pc)
     }
   }
 
+  // Mat galerkin will set up the ptap to act with the fine grid and do it in stages,
+  // here we define a matshell to perform ptap inside the shell, so it takes the vec,
+  // applies restriction, applies the operator, applies interpolation, spits out result.
+  // This is heavy, but straightforward.
+  Mat R;
+  msctx.W = dB;
+
+  PetscCall(SetUpPtAP(pc->dm, pc, &msctx, &R));
+
+  PetscCall(KSPSetOperators(mglevels[0]->smoothd, R, R));
+
   /* Adapt interpolation matrices */
   if (adaptInterpolation) {
     for (i = 0; i < n; ++i) {
@@ -1075,7 +1139,7 @@ PetscErrorCode PCSetUp_MG(PC pc)
     }
     for (i = n - 2; i > -1; --i) PetscCall(PCMGRecomputeLevelOperators_Internal(pc, i));
   }
-
+#if 0
   if (needRestricts && pc->dm) {
     for (i = n - 2; i >= 0; i--) {
       DM  dmfine, dmcoarse;
@@ -1089,7 +1153,7 @@ PetscErrorCode PCSetUp_MG(PC pc)
       PetscCall(DMRestrict(dmfine, Restrict, rscale, Inject, dmcoarse));
     }
   }
-
+#endif
   if (!pc->setupcalled) {
     for (i = 0; i < n; i++) PetscCall(KSPSetFromOptions(mglevels[i]->smoothd));
     for (i = 1; i < n; i++) {
@@ -1207,6 +1271,10 @@ PetscErrorCode PCSetUp_MG(PC pc)
   }
 
   if (mglevels[0]->eventsmoothsetup) PetscCall(PetscLogEventBegin(mglevels[0]->eventsmoothsetup, 0, 0, 0, 0));
+  PC pcn;
+  PetscCall(KSPGetPC(mglevels[0]->smoothd, &pcn));
+  PetscCall(PCSetType(pcn, PCNONE));
+
   PetscCall(KSPSetUp(mglevels[0]->smoothd));
   if (mglevels[0]->smoothd->reason) pc->failedreason = PC_SUBPC_ERROR;
   if (mglevels[0]->eventsmoothsetup) PetscCall(PetscLogEventEnd(mglevels[0]->eventsmoothsetup, 0, 0, 0, 0));
