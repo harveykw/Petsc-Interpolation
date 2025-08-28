@@ -8,12 +8,12 @@ class Configure(config.package.Package):
     #self.version                = '4.6'
     #self.versionname            = 'MFEM_VERSION_STRING'
     #self.versioninclude         = 'mfem/config.hpp'
-    self.gitcommit              = '7a6caccf995638055e4a931e1f93cf2c32a6f718' # v4.7+ master Dec 5, 2024
+    self.gitcommit              = 'd50472f201f3fc69771e70b0174effc658996275' # v4.7+ master Dec 5, 2024
     self.download               = ['git://https://github.com/mfem/mfem.git','https://github.com/mfem/mfem/archive/'+self.gitcommit+'.tar.gz']
     self.linkedbypetsc          = 0
     self.downloadonWindows      = 1
     self.buildLanguages         = ['Cxx']
-    self.maxCxxVersion          = 'c++17'
+    self.minCxxVersion          = 'c++17'
     self.skippackagewithoptions = 1
     self.builtafterpetsc        = 1
     self.noMPIUni               = 1

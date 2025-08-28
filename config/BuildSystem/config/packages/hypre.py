@@ -9,7 +9,7 @@ class Configure(config.package.GNUPackage):
     self.versionname     = 'HYPRE_RELEASE_VERSION'
     self.versioninclude  = 'HYPRE_config.h'
     self.requiresversion = 1
-    self.gitcommit       = '6352ec37bd105b6f46f14a5c73549053edcdddff' # master (v2.33.0 + ROCm fix) apr-03-2025
+    self.gitcommit       = '44a173a95fb570192e2c9a780420a297c5a2ed29'
     self.download        = ['git://https://github.com/hypre-space/hypre','https://github.com/hypre-space/hypre/archive/'+self.gitcommit+'.tar.gz']
     self.functions       = ['HYPRE_IJMatrixCreate']
     self.includes        = ['HYPRE.h']
@@ -18,7 +18,6 @@ class Configure(config.package.GNUPackage):
     self.precisions        = ['single', 'double', '__float128']
     self.hastests          = 1
     self.hastestsdatafiles = 1
-    self.brokengnu23       = 1
 
   def setupHelp(self, help):
     config.package.GNUPackage.setupHelp(self,help)
