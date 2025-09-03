@@ -908,7 +908,6 @@ static PetscErrorCode MatAIJGetParCSR_Private(Mat A, hypre_ParCSRMatrix **hA)
   hypre_CSRMatrixJ(hdiag)           = hdj;
   hypre_CSRMatrixData(hdiag)        = (HYPRE_Complex *)diag->a;
   hypre_CSRMatrixNumNonzeros(hdiag) = diag->nz;
-  hypre_CSRMatrixSetRownnz(hdiag);
   hypre_CSRMatrixSetDataOwner(hdiag, 0);
 
   /* set off-diagonal part */
@@ -923,7 +922,6 @@ static PetscErrorCode MatAIJGetParCSR_Private(Mat A, hypre_ParCSRMatrix **hA)
     hypre_CSRMatrixJ(hoffd)           = hoj;
     hypre_CSRMatrixData(hoffd)        = (HYPRE_Complex *)offd->a;
     hypre_CSRMatrixNumNonzeros(hoffd) = offd->nz;
-    hypre_CSRMatrixSetRownnz(hoffd);
     hypre_CSRMatrixSetDataOwner(hoffd, 0);
   }
 #if defined(PETSC_HAVE_HYPRE_DEVICE)
@@ -935,6 +933,13 @@ static PetscErrorCode MatAIJGetParCSR_Private(Mat A, hypre_ParCSRMatrix **hA)
   PetscCallExternal(hypre_ParCSRMatrixInitialize_v2, tA, HYPRE_MEMORY_HOST);
   #endif
 #endif
+
+  /* MatrixSetRownnz comes after MatrixInitialize, so the first uses the right memory location */
+  hypre_CSRMatrixSetRownnz(hdiag);
+  if (offd) {
+     hypre_CSRMatrixSetRownnz(hoffd);
+  }
+
   hypre_TFree(hypre_ParCSRMatrixColMapOffd(tA), HYPRE_MEMORY_HOST);
   hypre_ParCSRMatrixSetNumNonzeros(tA);
   hypre_ParCSRMatrixColMapOffd(tA) = (HYPRE_BigInt *)garray;
