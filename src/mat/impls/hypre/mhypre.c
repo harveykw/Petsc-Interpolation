@@ -940,9 +940,7 @@ static PetscErrorCode MatAIJGetParCSR_Private(Mat A, hypre_ParCSRMatrix **hA)
 
   /* MatrixSetRownnz comes after MatrixInitialize, so the first uses the right memory location */
   hypre_CSRMatrixSetRownnz(hdiag);
-  if (offd) {
-     hypre_CSRMatrixSetRownnz(hoffd);
-  }
+  if (offd) hypre_CSRMatrixSetRownnz(hoffd);
 
   hypre_TFree(hypre_ParCSRMatrixColMapOffd(tA), HYPRE_MEMORY_HOST);
   hypre_ParCSRMatrixSetNumNonzeros(tA);
