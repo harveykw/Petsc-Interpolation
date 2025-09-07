@@ -35,7 +35,7 @@ class Configure(config.package.GNUPackage):
     self.mathlib       = framework.require('config.packages.mathlib',self)
     self.cuda          = framework.require('config.packages.CUDA',self)
     self.hip           = framework.require('config.packages.HIP',self)
-    self.umpire        = framework.require('config.packages.umpire',self)
+    self.umpire        = framework.require('config.packages.Umpire',self)
     self.openmp        = framework.require('config.packages.OpenMP',self)
     self.compilerFlags = framework.require('config.compilerFlags', self)
     self.scalar        = framework.require('PETSc.options.scalarTypes',self)
@@ -133,24 +133,23 @@ class Configure(config.package.GNUPackage):
       args.append('--with-openmp')
       self.usesopenmp = 'yes'
 
-    # If building for CUDA or HIP, require Umpire to be available
+    # If building for CUDA or HIP, checks whether Umpire is available or not
     if (cudabuild or hipbuild):
       if not hasattr(self, 'umpire') or not self.umpire.found:
-        raise RuntimeError('HYPRE with CUDA/HIP requires Umpire. Re-run configure with --download-umpire or --with-umpire=<prefix>')
-
-    # If building on device and Umpire is available, enable it and add include/lib paths
-    if (cudabuild or hipbuild) and hasattr(self,'umpire') and self.umpire.found:
-      args.append('--with-umpire')
-      # Include path
-      try:
-        incdir = self.umpire.include[0]
-      except Exception:
-        incdir = os.path.join(self.umpire.installDir,'include')
-      args.append('--with-umpire-include="'+incdir+'"')
-      # Library path and libs
-      libdir = os.path.join(self.umpire.installDir,'lib')
-      args.append('--with-umpire-lib-dirs="'+libdir+'"')
-      args.append('--with-umpire-libs="camp umpire"')
+        self.logPrintWarning('Compiling HYPRE with GPU support but without Umpire support (not recommended). For best performance, consider reconfiguring --with-umpire-dir or with --download-umpire')
+        args.append('--without-umpire')
+      else:
+        args.append('--with-umpire')
+        # Include path
+        try:
+          incdir = self.umpire.include[0]
+        except Exception:
+          incdir = os.path.join(self.umpire.installDir,'include')
+        args.append('--with-umpire-include="'+incdir+'"')
+        # Library path and libs
+        libdir = os.path.join(self.umpire.installDir,'lib')
+        args.append('--with-umpire-lib-dirs="'+libdir+'"')
+        args.append('--with-umpire-libs="camp umpire"')
 
     if self.usesopenmp == 'no':
       if hasattr(self,'openmp') and hasattr(self.openmp,'ompflag'):
