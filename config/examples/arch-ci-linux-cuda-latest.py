@@ -18,6 +18,7 @@ if __name__ == '__main__':
     '--with-clanguage=c',
     '--with-mpi-dir=/software/mpich-430p2-cuda129',
     '--with-cuda-dir=/usr/local/cuda-12.9',
+    '--download-umpire',
     '--download-hypre=1',
     '--with-strict-petscerrorcode',
   ]

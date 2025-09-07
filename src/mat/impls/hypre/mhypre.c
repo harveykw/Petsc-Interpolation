@@ -19,6 +19,10 @@
   #define hypre_ParCSRMatrixClone(A, B) hypre_ParCSRMatrixCompleteClone(A)
 #endif
 
+#if PETSC_PKG_HYPRE_VERSION_GE(2, 15, 0)
+  #define HYPRE_AssumedPartitionCheck() 1
+#endif
+
 static PetscErrorCode MatHYPRE_CreateFromMat(Mat, Mat_HYPRE *);
 static PetscErrorCode MatHYPRE_IJMatrixPreallocate(Mat, Mat, HYPRE_IJMatrix);
 static PetscErrorCode MatHYPRE_IJMatrixCopyIJ_MPIAIJ(Mat, HYPRE_IJMatrix);
