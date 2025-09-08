@@ -14,6 +14,7 @@
 #include <HYPRE_utilities.h>
 #include <_hypre_parcsr_ls.h>
 #include <_hypre_sstruct_ls.h>
+#include <_hypre_utilities.h>
 
 #if PETSC_PKG_HYPRE_VERSION_LT(2, 18, 0)
   #define hypre_ParCSRMatrixClone(A, B) hypre_ParCSRMatrixCompleteClone(A)
@@ -2127,7 +2128,8 @@ static PetscErrorCode MatGetRow_HYPRE(Mat A, PetscInt row, PetscInt *nz, PetscIn
   hypre_ParCSRMatrix *parcsr;
   HYPRE_Int           hnz;
 #if PETSC_HAVE_HYPRE_DEVICE
-  Mat_HYPRE *hmat = (Mat_HYPRE *)A->data;
+  PetscInt    *didx;
+  PetscScalar *dv;
 #endif
 
   PetscFunctionBegin;
@@ -2135,13 +2137,20 @@ static PetscErrorCode MatGetRow_HYPRE(Mat A, PetscInt row, PetscInt *nz, PetscIn
   PetscCall(MatHYPREGetParCSR_HYPRE(A, &parcsr));
 #if PETSC_HAVE_HYPRE_DEVICE
   if (hypre_ParCSRMatrixMemoryLocation(parcsr) == HYPRE_MEMORY_DEVICE) {
-    PetscCheck(hmat->cooMatAttached, PetscObjectComm((PetscObject)A), PETSC_ERR_USER, "No ability to retrieve hypre matrix row from device without an attached COO matrix");
-    PetscUseTypeMethod(hmat->cooMat, getrow, row, nz, idx, v);
-    PetscFunctionReturn(PETSC_SUCCESS);
-  }
+    PetscCallExternal(HYPRE_ParCSRMatrixGetRow, parcsr, row, &hnz, (HYPRE_BigInt **)&didx, (HYPRE_Complex **)&dv);
+    if (idx) {
+      PetscCall(PetscMalloc1(hnz, idx));
+      hypre_TMemcpy(*idx, didx, PetscInt, hnz, HYPRE_MEMORY_HOST, HYPRE_MEMORY_DEVICE);
+    }
+    if (v) {
+      PetscCall(PetscMalloc1(hnz, v));
+      hypre_TMemcpy(*v, dv, PetscScalar, hnz, HYPRE_MEMORY_HOST, HYPRE_MEMORY_DEVICE);
+    }
+  } else
 #endif
-  /* call HYPRE API */
-  PetscCallExternal(HYPRE_ParCSRMatrixGetRow, parcsr, row, &hnz, (HYPRE_BigInt **)idx, (HYPRE_Complex **)v);
+    /* call HYPRE API */
+    PetscCallExternal(HYPRE_ParCSRMatrixGetRow, parcsr, row, &hnz, (HYPRE_BigInt **)idx, (HYPRE_Complex **)v);
+
   if (nz) *nz = (PetscInt)hnz;
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -2150,21 +2159,18 @@ static PetscErrorCode MatRestoreRow_HYPRE(Mat A, PetscInt row, PetscInt *nz, Pet
 {
   hypre_ParCSRMatrix *parcsr;
   HYPRE_Int           hnz;
-#if PETSC_HAVE_HYPRE_DEVICE
-  Mat_HYPRE *hmat = (Mat_HYPRE *)A->data;
-#endif
 
   PetscFunctionBegin;
   /* retrieve the internal matrix */
   PetscCall(MatHYPREGetParCSR_HYPRE(A, &parcsr));
 #if PETSC_HAVE_HYPRE_DEVICE
   if (hypre_ParCSRMatrixMemoryLocation(parcsr) == HYPRE_MEMORY_DEVICE) {
-    PetscCheck(hmat->cooMatAttached, PetscObjectComm((PetscObject)A), PETSC_ERR_USER, "No ability to retrieve hypre matrix row from device without an attached COO matrix");
-    PetscUseTypeMethod(hmat->cooMat, restorerow, row, nz, idx, v);
-    PetscFunctionReturn(PETSC_SUCCESS);
+    if (idx) PetscFree(*idx);
+    if (v) PetscFree(*v);
   }
 #endif
-  /* call HYPRE API */
+  /* call HYPRE API. It doesn't actually use any of the arguments so it's ok if we've actually
+     already free'd idx and v above */
   hnz = nz ? (HYPRE_Int)(*nz) : 0;
   PetscCallExternal(HYPRE_ParCSRMatrixRestoreRow, parcsr, row, &hnz, (HYPRE_BigInt **)idx, (HYPRE_Complex **)v);
   PetscFunctionReturn(PETSC_SUCCESS);
