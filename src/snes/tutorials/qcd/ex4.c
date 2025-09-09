@@ -806,7 +806,7 @@ static PetscErrorCode SetPattern(Mat M)
   }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
-#endif 
+#endif
 static PetscErrorCode SetPattern_Average(Mat M)
 {
   DM                 fdm, cdm;
@@ -861,7 +861,7 @@ static PetscErrorCode SetPattern_Average(Mat M)
 
             PetscCall(DMPlexGetCone(fdm, supp[2 * d + 1], &cone)); // d = 0 had right most entry.
             PetscCall(PetscSectionGetOffset(s, cone[0], &offset));
-            for (PetscInt dof = 0; dof < 12; ++dof) PetscCall(MatSetValue(M, v, dof, 1.0 / 16.0, ADD_VALUES));
+            for (PetscInt dof = 0; dof < 12; ++dof) PetscCall(MatSetValue(M, offset, cv+dof, 1.0 / 16.0, ADD_VALUES));
           }
         }
       }
@@ -906,7 +906,7 @@ static PetscErrorCode SetupRestriction(DM dm, Mat *RestrictionOperator, AppCtx *
   PetscCall(MatSetUp(*RestrictionOperator));
 
   // Loop over and set block diagonal structure. just start with 1s for simplicity i guess and improved to get speedup when it iterates at all
-  // 
+  //
   PetscCall(MatSetDM(*RestrictionOperator, dm));
 
   PetscCall(SetPattern_Average(*RestrictionOperator));
@@ -1023,9 +1023,7 @@ int main(int argc, char **argv)
   PetscCall(SNESCreate(PETSC_COMM_WORLD, &snes));
   PetscCall(SNESSetFromOptions(snes));
   PetscCall(SNESSetDM(snes, dm));
- // PetscCall(VecCopy(u, x));
 
- // PetscCall(SNESSetFunction(snes, x, FormFunction2, NULL));
   PetscCall(DMSNESSetFunctionLocal(dm, FormFunction, (void *) &user));
   PetscCall(DMSNESSetJacobianLocal(dm, FormJacobian, (void *) &user));
   user.snes = snes;
@@ -1037,7 +1035,7 @@ int main(int argc, char **argv)
   PetscCall(SetupRestriction(dm, &R, &user));
   PetscCall(MatViewFromOptions(R, NULL, "-pre_mg_mat_view"));
   PetscCall(PCMGSetRestriction(pc, 1, R));
-  
+
   PetscCall(SNESSolve(snes, u, f));
 
   PetscCall(VecDestroy(&u));
@@ -1050,12 +1048,11 @@ int main(int argc, char **argv)
 
   return 0;
 }
-// multigrid examples  OMP_NUM_THREADS=1 ./ex2 -dm_plex_dim 4 -dm_plex_shape hypercubic -dm_view -dm_plex_box_faces 8,8,8,8 --grid 8.8.8.8 -grid_file ${GRID_LATTICE_FILE} -coarsen_wilson -snes_max_it 10 -ksp_rtol 1e-8 -pc_type mg -pc_mg_galerkin -pc_mg_adapt_interp_coarse_space eigenvector -pc_mg_adapt_interp_n 1 -pc_mg_mesp_ksp_type richardson -pc_mg_mesp_ksp_richardson_self_scale -pc_mg_mesp_ksp_max_it 100 -pc_mg_mesp_pc_type none -coarse_dm_plex_shape hypercubic -coarse_dm_plex_box_faces 4,4,4,4 -coarse_dm_plex_dim 4 -snes_monitor -ksp_monitor -mg_levels_pc_type none
+
 /*TEST
   build:
-    requires: complex
+    requires: complex bamg fftw slepc
   test:
-    requires: fftw
     suffix: wilson_mg1
     args: -dm_plex_dim 4 -dm_plex_shape hypercubic -dm_view -dm_plex_box_faces 8,8,8,8\
           -coarsen_wilson -snes_max_it 10 -ksp_rtol 1e-8\
@@ -1064,5 +1061,6 @@ int main(int argc, char **argv)
           -pc_mg_mesp_pc_type none -mg_levels_pc_type none\
           -coarse_dm_plex_shape hypercubic -coarse_dm_plex_box_faces 4,4,4,4 -coarse_dm_plex_dim 4\
           -snes_monitor -ksp_monitor\
-          --grid 8.8.8.8 -grid_file ${GRID_LATTICE_FILE}
+          --grid 8.8.8.8 -grid_file ${GRID_LATTICE_FILE}\
+          -pc_mg_galerkin none -pc_mg_levels 2 -snes_max_linear_solve_fail 1000 -pc_mg_adapt_interp_eps_monitor -pc_mg_mesp_ksp_monitor -log_view
 TEST*/
