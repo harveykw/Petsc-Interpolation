@@ -2178,20 +2178,43 @@ static PetscErrorCode MatRestoreRow_HYPRE(Mat A, PetscInt row, PetscInt *nz, Pet
 
 static PetscErrorCode MatGetValues_HYPRE(Mat A, PetscInt m, const PetscInt idxm[], PetscInt n, const PetscInt idxn[], PetscScalar v[])
 {
-  Mat_HYPRE *hA = (Mat_HYPRE *)A->data;
-  PetscInt   i;
-#if PETSC_HAVE_HYPRE_DEVICE
-  hypre_ParCSRMatrix *parcsr;
-#endif
+  Mat_HYPRE    *hA = (Mat_HYPRE *)A->data;
+  PetscInt      i;
+  HYPRE_Int     hypre_host_n;
+  HYPRE_BigInt  hypre_host_idxm;
+  HYPRE_BigInt *device_idxm, *device_idxn, *hypre_host_idxn;
+  HYPRE_Int    *device_n;
+  PetscScalar  *device_values;
+  PetscBool     hypre_on_host = PETSC_TRUE;
 
   PetscFunctionBegin;
   if (!m || !n) PetscFunctionReturn(PETSC_SUCCESS);
+
+  // Setup HYPRE_Int host n
+  if (sizeof(HYPRE_Int) == sizeof(PetscInt)) hypre_host_n = n;
+  else PetscCall(PetscCIntCast(n, &hypre_host_n));
+
+  // Setup HYPRE_BigInt host idxn array
+  if (sizeof(HYPRE_BigInt) > sizeof(PetscInt)) {
+    PetscCall(PetscMalloc1(n, &hypre_host_idxn));
+    for (PetscInt j = 0; j < n; ++j) hypre_host_idxn[j] = idxn[j];
+  } else {
+    PetscCheck(sizeof(HYPRE_BigInt) == sizeof(PetscInt), PetscObjectComm((PetscObject)A), PETSC_ERR_PLIB, "Missing handling of HYPRE_BigInt size less than PetscInt size");
+    hypre_host_idxn = (HYPRE_BigInt *)idxn;
+  }
+
+  // Check compatibility of PetscScalar and HYPRE_Complex
+  PetscCheck(sizeof(PetscScalar) == sizeof(HYPRE_Complex), PetscObjectComm((PetscObject)A), PETSC_ERR_PLIB, "Missing handling of incompatible PetscScalar and HYPRE_Complex sizes");
+
 #if PETSC_HAVE_HYPRE_DEVICE
-  PetscCall(MatHYPREGetParCSR_HYPRE(A, &parcsr));
-  if (hypre_ParCSRMatrixMemoryLocation(parcsr) == HYPRE_MEMORY_DEVICE) {
-    PetscCheck(hA->cooMatAttached, PetscObjectComm((PetscObject)A), PETSC_ERR_USER, "No ability to retrieve hypre matrix row from device without an attached COO matrix");
-    PetscUseTypeMethod(hA->cooMat, getvalues, m, idxm, n, idxn, v);
-    PetscFunctionReturn(PETSC_SUCCESS);
+  if (hypre_IJMatrixMemoryLocation(hA->ij) == HYPRE_MEMORY_DEVICE) {
+    hypre_on_host = PETSC_FALSE;
+    device_idxm   = hypre_TAlloc(HYPRE_BigInt, 1, HYPRE_MEMORY_DEVICE);
+    device_n      = hypre_TAlloc(HYPRE_Int, 1, HYPRE_MEMORY_DEVICE);
+    device_values = hypre_TAlloc(PetscScalar, n, HYPRE_MEMORY_DEVICE);
+    device_idxn   = hypre_TAlloc(HYPRE_BigInt, n, HYPRE_MEMORY_DEVICE);
+    hypre_TMemcpy(device_idxn, hypre_host_idxn, HYPRE_BigInt, n, HYPRE_MEMORY_DEVICE, HYPRE_MEMORY_HOST);
+    hypre_TMemcpy(device_n, &hypre_host_n, HYPRE_Int, 1, HYPRE_MEMORY_DEVICE, HYPRE_MEMORY_HOST);
   }
 #endif
 
@@ -2200,10 +2223,31 @@ static PetscErrorCode MatGetValues_HYPRE(Mat A, PetscInt m, const PetscInt idxm[
    * */
   for (i = 0; i < m; i++) {
     if (idxm[i] >= 0) {
-      HYPRE_Int hn = (HYPRE_Int)n;
-      PetscCallExternal(HYPRE_IJMatrixGetValues, hA->ij, 1, &hn, (HYPRE_BigInt *)&idxm[i], (HYPRE_BigInt *)idxn, (HYPRE_Complex *)(v + i * n));
+      HYPRE_BigInt  *rows, *cols;
+      HYPRE_Int     *ncols;
+      HYPRE_Complex *values;
+      hypre_host_idxm = idxm[i];
+      if (!hypre_on_host) hypre_TMemcpy(device_idxm, &hypre_host_idxm, HYPRE_BigInt, 1, HYPRE_MEMORY_DEVICE, HYPRE_MEMORY_HOST);
+      ncols  = hypre_on_host ? &hypre_host_n : device_n;
+      rows   = hypre_on_host ? &hypre_host_idxm : device_idxm;
+      cols   = hypre_on_host ? hypre_host_idxn : device_idxn;
+      values = hypre_on_host ? (HYPRE_Complex *)(v + i * n) : device_values;
+      PetscCallExternal(HYPRE_IJMatrixGetValues2, hA->ij, 1, ncols, rows, NULL, cols, values);
+
+      if (!hypre_on_host) hypre_TMemcpy((HYPRE_Complex *)(v + i * n), device_values, HYPRE_Complex, n, HYPRE_MEMORY_HOST, HYPRE_MEMORY_DEVICE);
     }
   }
+
+  if (sizeof(PetscInt) < sizeof(HYPRE_BigInt)) PetscCall(PetscFree(hypre_host_idxn));
+#if PETSC_HAVE_HYPRE_DEVICE
+  if (hypre_IJMatrixMemoryLocation(hA->ij) == HYPRE_MEMORY_DEVICE) {
+    hypre_TFree(device_idxm, HYPRE_MEMORY_DEVICE);
+    hypre_TFree(device_idxn, HYPRE_MEMORY_DEVICE);
+    hypre_TFree(device_values, HYPRE_MEMORY_DEVICE);
+    hypre_TFree(device_n, HYPRE_MEMORY_DEVICE);
+  }
+#endif
+
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
