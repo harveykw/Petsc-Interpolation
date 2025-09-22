@@ -1165,7 +1165,7 @@ static PetscErrorCode MonitorEField(TS ts, PetscInt step, PetscReal t, Vec U, vo
   }
 
   // Compute decay rate and frequency
-  PetscCall(PetscDrawLGGetData(user->drawlgE, NULL, &user->emaxCtx.e, &user->emaxCtx.t, &user->emaxCtx.Emax));
+  PetscCall(PetscDrawLGGetData(user->drawlgE, NULL, &user->emaxCtx.e, &user->emaxCtx.t, (const PetscReal **) &user->emaxCtx.Emax));
   if (user->emaxCtx.el >= 0) user->emaxCtx.e = PetscMin(user->emaxCtx.e, user->emaxCtx.el);
   if (!rank && (user->emaxCtx.e > user->emaxCtx.s + 1) && !(user->emaxCtx.e % user->emaxCtx.per)) {
     Tao          tao;
