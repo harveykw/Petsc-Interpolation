@@ -593,6 +593,9 @@ static PetscErrorCode SNESFASCoarseCorrection(SNES snes, Vec X, Vec F, Vec X_new
     if (fasc->eventinterprestrict) PetscCall(PetscLogEventBegin(fasc->eventinterprestrict, snes, 0, 0, 0));
     PetscCall(MatInterpolateAdd(interpolate, X_c, X, X_new));
     if (fasc->eventinterprestrict) PetscCall(PetscLogEventEnd(fasc->eventinterprestrict, snes, 0, 0, 0));
+    // Technically we should strip out R b here if it is nonzero
+    PetscCall(PetscObjectSetName((PetscObject)B_c, "Tau correction"));
+    PetscCall(VecViewFromOptions(B_c, NULL, "-fas_tau_correction_view"));
     PetscCall(PetscObjectSetName((PetscObject)X_c, "Coarse correction"));
     PetscCall(VecViewFromOptions(X_c, NULL, "-fas_coarse_solution_view"));
     PetscCall(PetscObjectSetName((PetscObject)X_new, "Updated Fine solution"));
