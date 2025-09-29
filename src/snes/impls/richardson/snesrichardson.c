@@ -29,7 +29,24 @@ static PetscErrorCode SNESView_NRichardson(SNES snes, PetscViewer viewer)
 
   PetscFunctionBegin;
   PetscCall(PetscObjectTypeCompare((PetscObject)viewer, PETSCVIEWERASCII, &isascii));
-  if (isascii) { }
+  if (isascii) {
+    Vec               u = snes->vec_sol;
+    PetscViewerFormat format;
+    PetscBool         pop;
+
+    if (u) {
+      PetscCall(PetscViewerGetFormat(viewer, &format));
+      if (format != PETSC_VIEWER_ASCII_INFO_DETAIL) {
+        PetscCall(PetscViewerPushFormat(viewer, PETSC_VIEWER_ASCII_INFO));
+        pop = PETSC_TRUE;
+      }
+      PetscCall(PetscViewerASCIIPrintf(viewer, "  solution vector:\n"));
+      PetscCall(PetscViewerASCIIPushTab(viewer));
+      PetscCall(VecView(u, viewer));
+      PetscCall(PetscViewerASCIIPopTab(viewer));
+      if (pop) PetscCall(PetscViewerPopFormat(viewer));
+    }
+  }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
