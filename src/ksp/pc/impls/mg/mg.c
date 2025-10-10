@@ -849,9 +849,9 @@ PetscErrorCode PCView_MG(PC pc, PetscViewer viewer)
 #include <petsc/private/kspimpl.h>
 
 typedef struct {
-    Mat P;
-    Mat W;
-    DM  dm;
+    Mat P;//Restriction/prolongation as transpose
+    Mat W;// Operator A, fine grid, for PtAP
+    DM  dm; // DM to store gauge field
 } MSctx;
 
 static PetscErrorCode ComputePtAP_Mult(Mat F, Vec u, Vec f)
@@ -912,6 +912,7 @@ PetscErrorCode PCSetUp_MG(PC pc)
   PetscBool      adaptInterpolation = mg->adaptInterpolation;
 
   PetscFunctionBegin;
+  PetscPrintf(PETSC_COMM_WORLD, "PCSetupMG Called\n");
   PetscCheck(mglevels, PetscObjectComm((PetscObject)pc), PETSC_ERR_ARG_WRONGSTATE, "Must set MG levels with PCMGSetLevels() before setting up");
   n = mglevels[0]->levels;
   /* FIX: Move this to PCSetFromOptions_MG? */
@@ -927,7 +928,6 @@ PetscErrorCode PCSetUp_MG(PC pc)
     }
   }
   PetscCall(KSPGetPC(mglevels[0]->smoothd, &cpc));
-
   /* If user did not provide fine grid operators OR operator was not updated since last global KSPSetOperators() */
   /* so use those from global PC */
   /* Is this what we always want? What if user wants to keep old one? */

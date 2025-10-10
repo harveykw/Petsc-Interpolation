@@ -1,4 +1,4 @@
-static char help[] = "Fermions on a hypercubic lattice.\n\n";
+static char help[] = "Bootstrap Multigrid on the Wilson operator.\n\n";
 
 #include <petscdmplex.h>
 #include <petscsnes.h>
@@ -7,6 +7,10 @@ static char help[] = "Fermions on a hypercubic lattice.\n\n";
   #include <slepc.h>
 #endif
 
+
+//
+// ./ex4 -dm_plex_dim 4 -dm_plex_shape hypercubic -dm_view -dm_plex_box_faces 8,8,8,8          -coarsen_wilson -snes_max_it 10 -ksp_rtol 1e-8          -pc_type mg -pc_mg_galerkin -pc_mg_adapt_interp_coarse_space eigenvector -pc_mg_adapt_interp_n 2          -pc_mg_mesp_ksp_type richardson -pc_mg_mesp_ksp_richardson_self_scale -pc_mg_mesp_ksp_max_it 100          -pc_mg_mesp_pc_type none -mg_levels_pc_type none          -coarse_dm_plex_shape hypercubic -coarse_dm_plex_box_faces 4,4,4,4 -coarse_dm_plex_dim 4          -snes_monitor -ksp_monitor          --grid 8.8.8.8 -grid_file ${GRID_LATTICE_FILE}          -pc_mg_galerkin none -pc_mg_levels 2 -snes_max_linear_solve_fail 1000 -pc_mg_adapt_interp_eps_monitor -pc_mg_mesp_ksp_monitor -log_view -pc_mg_mesp_monitor -pc_mg_adapt_interp_eps_nev 24 -ksp_view -pc_mg_mesp_ksp_view -snes_view -pc_mg_adapt_interp_eps_type krylovschur -pc_mg_adapt_interp_eps_smallest_real -pc_mg_log > wilson_bamg_test5.out
+//
 #define MAX_D5 100
 /* Common operations:
 
@@ -26,6 +30,8 @@ typedef struct {
   PetscBool      fixGauge;
   PetscScalar    *transform;
   SNES           snes;
+  DM             dm;
+  Mat            A;//The operator
 } AppCtx;
 
 PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
@@ -979,6 +985,48 @@ static PetscErrorCode FormJacobian(DM dm, Vec X, Mat J, Mat Ja, void *ctx){
     PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+static PetscErrorCode Monitor(SNES snes, PetscInt its, PetscReal fnorm, void *ctx){
+    DM  dm, cdm;
+    EPS eps;
+    KSP ksp;
+    PC pc;
+    Mat R, Amat, Pmat;
+    PetscInt nconv;
+    AppCtx *user = (AppCtx*)ctx;
+
+    PetscFunctionBeginUser;
+    PetscCall(SNESGetApplicationContext(snes, (void*)&user));
+    PetscCall(SNESGetKSP(snes, &ksp));
+    PetscCall(KSPGetPC(ksp, &pc));
+    PetscCall(PCMGGetRestriction(pc, 1, &R));
+    dm = user->dm;
+    PetscCall(DMGetCoarseDM(dm, &cdm));
+    PetscCall(EPSGetConverged(user->eps, &nconv));
+    for (PetscInt evidx = 0; evidx < nconv; ++evidx){
+        Vec ev, ev2, evtilde;
+        PetscReal ev_n2;
+
+        PetscCall(DMCreateGlobalVector(dm, &ev));
+        PetscCall(DMCreateGlobalVector(dm, &ev2));
+        PetscCall(DMCreateGlobalVector(cdm, &evtilde));
+        PetscCall(EPSGetEigenvector(user->eps, evidx, ev, NULL));
+        PetscCall(MatMultTranspose(R, ev, evtilde));// level 1 restriction gives me the prolongator, I do not know why.
+        PetscCall(MatMult(R, evtilde, ev2));
+        PetscCall(VecAXPY(ev2, -1.0, ev));
+        PetscCall(VecNorm(ev2, NORM_2, &ev_n2));
+        PetscCall(PetscPrintf(PETSC_COMM_WORLD, "||\\tilde e_v - e_v||=%g\n", ev_n2));
+        PetscCall(DMRestoreGlobalVector(dm, &ev));
+        PetscCall(DMRestoreGlobalVector(dm, &ev2));
+        PetscCall(DMRestoreGlobalVector(cdm, &evtilde));
+    }
+    if (its > 0) {
+        PetscCall(KSPGetOperators(ksp, &Amat, &Pmat));
+        PetscCall(KSPSetOperators(ksp, Amat, Pmat));
+        PetscCall(PCSetUp(pc));
+    }
+    PetscFunctionReturn(PETSC_SUCCESS);
+}
+
 // BCGS test case
 int main(int argc, char **argv)
 {
@@ -987,6 +1035,8 @@ int main(int argc, char **argv)
   Mat         M, MC, R;
   SNES        snes;
   PetscRandom r;
+  PetscInt    nconv;
+  EPS         eps;
   AppCtx      user;
   MPI_Comm    comm;
 
@@ -1008,7 +1058,6 @@ int main(int argc, char **argv)
   PetscCall(PetscRandomDestroy(&r));
 
   PetscCall(SetUpWilson(dm, PETSC_TRUE, &M, &user));
-  //PetscCall(MatSetDM(M, dm));
   //PetscCall(PetscCheckWilsonWithGrid(dm, M, u, f));
 
   PetscCall(SetupCoarseSpace(comm, &cdm, &user));
@@ -1023,10 +1072,9 @@ int main(int argc, char **argv)
   PetscCall(SNESCreate(PETSC_COMM_WORLD, &snes));
   PetscCall(SNESSetFromOptions(snes));
   PetscCall(SNESSetDM(snes, dm));
-
+  PetscCall(SNESSetApplicationContext(snes,(void *)&user));
   PetscCall(DMSNESSetFunctionLocal(dm, FormFunction, (void *) &user));
   PetscCall(DMSNESSetJacobianLocal(dm, FormJacobian, (void *) &user));
-  user.snes = snes;
 
   KSP ksp;
   PC  pc;
@@ -1034,8 +1082,20 @@ int main(int argc, char **argv)
   PetscCall(KSPGetPC(ksp, &pc));
   PetscCall(SetupRestriction(dm, &R, &user));
   PetscCall(MatViewFromOptions(R, NULL, "-pre_mg_mat_view"));
-  PetscCall(PCMGSetRestriction(pc, 1, R));
+  PetscCall(PCMGSetInterpolation(pc, 1, R));
 
+  PetscCall(MatSetDM(M, dm));
+  PetscCall(EPSCreate(comm, &eps));
+  PetscCall(EPSSetOperators(eps, M, NULL));
+  PetscCall(EPSSetFromOptions(eps));
+  PetscCall(EPSSolve(eps));
+
+  user.snes = snes;
+  user.dm   = dm;
+  (&user)->eps  = eps;
+  user.A    = M;
+
+  PetscCall(SNESMonitorSet(snes, Monitor, &user, NULL));
   PetscCall(SNESSolve(snes, u, f));
 
   PetscCall(VecDestroy(&u));
