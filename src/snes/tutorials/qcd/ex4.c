@@ -1005,16 +1005,35 @@ static PetscErrorCode Monitor(SNES snes, PetscInt its, PetscReal fnorm, void *ct
     for (PetscInt evidx = 0; evidx < nconv; ++evidx){
         Vec ev, ev2, evtilde;
         PetscReal ev_n2;
+        Mat Ptf, Pti, Id, PtP;
+        PetscReal diagonal=1.0;
+        PetscInt size;
 
         PetscCall(DMCreateGlobalVector(dm, &ev));
         PetscCall(DMCreateGlobalVector(dm, &ev2));
         PetscCall(DMCreateGlobalVector(cdm, &evtilde));
         PetscCall(EPSGetEigenvector(user->eps, evidx, ev, NULL));
-        PetscCall(MatMultTranspose(R, ev, evtilde));// level 1 restriction gives me the prolongator, I do not know why.
+#if 0
+        PetscCall(VecGetSize(ev, &size));
+        PetscCall(MatCreateDense(PETSC_COMM_WORLD, size, size, PETSC_DECIDE, PETSC_DECIDE, NULL, &Ptf));
+        PetscCall(MatCreateDense(PETSC_COMM_WORLD, size, size, PETSC_DECIDE, PETSC_DECIDE, NULL, &Pti));
+        PetscCall(MatCreateDense(PETSC_COMM_WORLD, size, size, PETSC_DECIDE, PETSC_DECIDE, NULL, &Id));
+        PetscCall(MatZeroEntries(Id));
+        PetscCall(MatShift(Id, diagonal));
+        PetscCall(MatMatTransposeMult(R, R, MAT_INITIAL_MATRIX, PETSC_DETERMINE, &PtP));
+        PetscPrintf(PETSC_COMM_WORLD, "Computing symbolic factorization\n");
+        PetscCall(MatCholeskyFactorSymbolic(Ptf, PtP, NULL,NULL));
+        PetscPrintf(PETSC_COMM_WORLD, "Computing numeric factorization\n");
+        PetscCall(MatCholeskyFactorNumeric(Ptf, PtP, NULL));
+        PetscPrintf(PETSC_COMM_WORLD, "Solving inverse.\n");
+        PetscCall(MatMatSolve(Ptf, Id, Pti));
+#endif
+        PetscCall(MatMultTranspose(R, ev, evtilde));// level 1 restriction gives me the prolongator because it reuses the matrix and the transpose must be handled manually.
         PetscCall(MatMult(R, evtilde, ev2));
+
         PetscCall(VecAXPY(ev2, -1.0, ev));
         PetscCall(VecNorm(ev2, NORM_2, &ev_n2));
-        PetscCall(PetscPrintf(PETSC_COMM_WORLD, "||\\tilde e_v - e_v||=%g\n", ev_n2));
+        PetscCall(PetscPrintf(PETSC_COMM_WORLD, "||~e_v - e_v||=%g\n", ev_n2));// This is wrong, as it does not use the orthogonal projector yet
         PetscCall(DMRestoreGlobalVector(dm, &ev));
         PetscCall(DMRestoreGlobalVector(dm, &ev2));
         PetscCall(DMRestoreGlobalVector(cdm, &evtilde));
@@ -1059,7 +1078,24 @@ int main(int argc, char **argv)
 
   PetscCall(SetUpWilson(dm, PETSC_TRUE, &M, &user));
   //PetscCall(PetscCheckWilsonWithGrid(dm, M, u, f));
+#if 1
+  KSP kspFine;
+  Vec ukspf, fkspf;
 
+  PetscCall(MatSetDM(M, dm));
+  PetscCall(DMCreateGlobalVector(dm, &ukspf));
+  PetscCall(DMCreateGlobalVector(dm, &fkspf));
+  PetscCall(VecCopy(u, ukspf));
+  PetscCall(KSPCreate(comm, &kspFine));
+  PetscCall(KSPSetOperators(kspFine, M, M));
+  PetscCall(KSPSetOptionsPrefix(kspFine, "ksp_pre_solve_"));
+  PetscCall(KSPSetFromOptions(kspFine));
+  PetscCall(KSPSetApplicationContext(kspFine, &user));
+  PetscCall(KSPSolve(kspFine, ukspf, fkspf));
+  PetscReal fksp_norm;
+  PetscCall(VecNorm(fkspf, NORM_2, &fksp_norm));
+  PetscCall(PetscPrintf(comm, "Unpreconditioned solution norm: %g\n", fksp_norm));
+#endif
   PetscCall(SetupCoarseSpace(comm, &cdm, &user));
   PetscCall(SetupDiscretization(cdm, &user));
   PetscCall(SetupAuxDiscretization(cdm, &user));
@@ -1067,7 +1103,7 @@ int main(int argc, char **argv)
   PetscCall(SetUpWilson(cdm, PETSC_FALSE, &MC, &user));
   PetscCall(DMSetCoarseDM(dm, cdm));
 
-  PetscCall(RestrictGaugeField(dm, cdm));//Restrict the grid to get the initial guess.
+  PetscCall(RestrictGaugeField(dm, cdm));// Restrict the grid to get the initial guess.
 
   PetscCall(SNESCreate(PETSC_COMM_WORLD, &snes));
   PetscCall(SNESSetFromOptions(snes));
@@ -1097,6 +1133,12 @@ int main(int argc, char **argv)
 
   PetscCall(SNESMonitorSet(snes, Monitor, &user, NULL));
   PetscCall(SNESSolve(snes, u, f));
+  PetscReal snes_norm, upcmpc;
+  PetscCall(VecNorm(f, NORM_2, &snes_norm));
+  PetscCall(VecAXPY(f, -1, fkspf));
+  PetscCall(VecNorm(f, NORM_2, &upcmpc));
+  PetscCall(PetscPrintf(comm, "Multigrid solution norm: %g, Unpreconditioned solution norm: %g, ||pc-unpc||_2: %g\n", snes_norm, fksp_norm, upcmpc));
+
 
   PetscCall(VecDestroy(&u));
   PetscCall(VecDestroy(&f));
