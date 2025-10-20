@@ -1155,14 +1155,20 @@ int main(int argc, char **argv)
   build:
     requires: complex bamg fftw slepc
   test:
-    suffix: wilson_mg1
+    suffix: wilson_bamg
     args: -dm_plex_dim 4 -dm_plex_shape hypercubic -dm_view -dm_plex_box_faces 8,8,8,8\
-          -coarsen_wilson -snes_max_it 10 -ksp_rtol 1e-8\
-          -pc_type mg -pc_mg_galerkin -pc_mg_adapt_interp_coarse_space eigenvector -pc_mg_adapt_interp_n 1\
-          -pc_mg_mesp_ksp_type richardson -pc_mg_mesp_ksp_richardson_self_scale -pc_mg_mesp_ksp_max_it 100\
-          -pc_mg_mesp_pc_type none -mg_levels_pc_type none\
-          -coarse_dm_plex_shape hypercubic -coarse_dm_plex_box_faces 4,4,4,4 -coarse_dm_plex_dim 4\
-          -snes_monitor -ksp_monitor\
-          --grid 8.8.8.8 -grid_file ${GRID_LATTICE_FILE}\
-          -pc_mg_galerkin none -pc_mg_levels 2 -snes_max_linear_solve_fail 1000 -pc_mg_adapt_interp_eps_monitor -pc_mg_mesp_ksp_monitor -log_view
+    -coarse_dm_plex_shape hypercubic -coarse_dm_plex_box_faces 4,4,4,4 -coarse_dm_plex_dim 4\
+    --grid 8.8.8.8 -grid_file ${GRID_LATTICE_FILE}\
+    -snes_max_it 10 -ksp_rtol 1e-8 -pc_type mg -pc_mg_galerkin -pc_mg_adapt_interp_coarse_space eigenvector\
+    -pc_mg_adapt_interp_n 8 -pc_mg_mesp_ksp_type richardson -pc_mg_mesp_ksp_richardson_self_scale\
+    -pc_mg_mesp_ksp_max_it 100 -pc_mg_mesp_pc_type none -mg_levels_pc_type none\
+    -pc_mg_galerkin none -pc_mg_levels 2 -snes_max_linear_solve_fail 1000\
+    -pc_mg_adapt_interp_eps_monitor -pc_mg_mesp_ksp_monitor\
+    -pc_mg_adapt_interp_eps_nev 24 -pc_mg_mesp_monitor\
+    -pc_mg_adapt_interp_eps_type krylovschur -pc_mg_adapt_interp_eps_smallest_real -pc_mg_log\
+    -log_view -ksp_view -pc_mg_mesp_ksp_view -snes_view\
+    -eps_nev 12 -eps_smallest_real -eps_monitor -snes_monitor -ksp_monitor\
+    -ksp_monitor_true_residual -ksp_converged_reason -snes_converged_reason\
+    -ksp_rtol 1e-10 -ksp_pre_solve_ksp_view -ksp_pre_solve_ksp_monitor_true_residual\
+    -ksp_pre_solve_ksp_type gmres -ksp_pre_solve_pc_type_none
 TEST*/
