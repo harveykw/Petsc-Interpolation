@@ -80,6 +80,8 @@ PetscErrorCode DMPlexCopy_Internal(DM dmin, PetscBool copyPeriodicity, PetscBool
   MatType              matType;
   PetscBool            dist, useCeed, balance_partition;
   DMReorderDefaultFlag reorder;
+  MatOrderingType      otype;
+
 
   PetscFunctionBegin;
   if (dmin == dmout) PetscFunctionReturn(PETSC_SUCCESS);
@@ -96,6 +98,12 @@ PetscErrorCode DMPlexCopy_Internal(DM dmin, PetscBool copyPeriodicity, PetscBool
   PetscCall(DMPlexDistributeSetDefault(dmout, dist));
   PetscCall(DMPlexReorderGetDefault(dmin, &reorder));
   PetscCall(DMPlexReorderSetDefault(dmout, reorder));
+
+  PetscCall(DMReorderSectionGetDefault(dmin, &reorder));
+  PetscCall(DMReorderSectionSetDefault(dmout, reorder));
+  PetscCall(DMReorderSectionGetType(dmin, &otype));
+  PetscCall(DMReorderSectionSetType(dmout, otype));
+
   PetscCall(DMPlexGetUseCeed(dmin, &useCeed));
   PetscCall(DMPlexSetUseCeed(dmout, useCeed));
   PetscCall(DMPlexGetPartitionBalance(dmin, &balance_partition));
