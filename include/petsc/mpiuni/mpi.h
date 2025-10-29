@@ -410,10 +410,11 @@ typedef int MPI_Fint;
 #define MPI_Op_f2c(op)     (MPI_Op)(op)
 #define MPI_Op_c2f(op)     (MPI_Fint)(op)
 
+#define Send_or_Recv_Parameters(a, b, c, d, e, f, g)                                            (MPIUNI_ARG(a), MPIUNI_ARG(b), MPIUNI_ARG(c), MPIUNI_ARG(d), MPIUNI_ARG(e), MPIUNI_ARG(f), MPIUNI_ARG(g), MPIUni_Abort(MPI_COMM_WORLD, 0))
 #define MPI_Send_c                                                                              MPI_Send
 #define MPI_Send(buf, count, datatype, dest, tag, comm)                                         (MPIUNI_ARG(buf), MPIUNI_ARG(count), MPIUNI_ARG(datatype), MPIUNI_ARG(dest), MPIUNI_ARG(tag), MPIUNI_ARG(comm), MPIUni_Abort(MPI_COMM_WORLD, 0))
 #define MPI_Recv_c                                                                              MPI_Recv
-#define MPI_Recv(buf, count, datatype, source, tag, comm, status)                               (MPIUNI_ARG(buf), MPIUNI_ARG(count), MPIUNI_ARG(datatype), MPIUNI_ARG(source), MPIUNI_ARG(tag), MPIUNI_ARG(comm), MPIUNI_ARG(status), MPIUni_Abort(MPI_COMM_WORLD, 0))
+#define MPI_Recv(buf, count, datatype, source, tag, comm, status)                               Send_or_Recv_Parameters(buf, count, datatype, dest, tag, comm, request)
 #define MPI_Get_count_c                                                                         MPI_Get_count
 #define MPI_Get_count(status, datatype, count)                                                  (MPIUNI_ARG(status), MPIUNI_ARG(datatype), MPIUNI_ARG(count), MPIUni_Abort(MPI_COMM_WORLD, 0))
 #define MPI_Bsend(buf, count, datatype, dest, tag, comm)                                        (MPIUNI_ARG(buf), MPIUNI_ARG(count), MPIUNI_ARG(datatype), MPIUNI_ARG(dest), MPIUNI_ARG(tag), MPIUNI_ARG(comm), MPIUni_Abort(MPI_COMM_WORLD, 0))
@@ -421,13 +422,13 @@ typedef int MPI_Fint;
 #define MPI_Rsend(buf, count, datatype, dest, tag, comm)                                        (MPIUNI_ARG(buf), MPIUNI_ARG(count), MPIUNI_ARG(datatype), MPIUNI_ARG(dest), MPIUNI_ARG(tag), MPIUNI_ARG(comm), MPIUni_Abort(MPI_COMM_WORLD, 0))
 #define MPI_Buffer_attach(buffer, size)                                                         (MPIUNI_ARG(buffer), MPIUNI_ARG(size), MPI_SUCCESS)
 #define MPI_Buffer_detach(buffer, size)                                                         (MPIUNI_ARG(buffer), MPIUNI_ARG(size), MPI_SUCCESS)
-#define MPI_Ibsend(buf, count, datatype, dest, tag, comm, request)                              (MPIUNI_ARG(buf), MPIUNI_ARG(count), MPIUNI_ARG(datatype), MPIUNI_ARG(dest), MPIUNI_ARG(tag), MPIUNI_ARG(comm), MPIUNI_ARG(request), MPIUni_Abort(MPI_COMM_WORLD, 0))
-#define MPI_Issend(buf, count, datatype, dest, tag, comm, request)                              (MPIUNI_ARG(buf), MPIUNI_ARG(count), MPIUNI_ARG(datatype), MPIUNI_ARG(dest), MPIUNI_ARG(tag), MPIUNI_ARG(comm), MPIUNI_ARG(request), MPIUni_Abort(MPI_COMM_WORLD, 0))
-#define MPI_Irsend(buf, count, datatype, dest, tag, comm, request)                              (MPIUNI_ARG(buf), MPIUNI_ARG(count), MPIUNI_ARG(datatype), MPIUNI_ARG(dest), MPIUNI_ARG(tag), MPIUNI_ARG(comm), MPIUNI_ARG(request), MPIUni_Abort(MPI_COMM_WORLD, 0))
+#define MPI_Ibsend(buf, count, datatype, dest, tag, comm, request)                              Send_or_Recv_Parameters(buf, count, datatype, dest, tag, comm, request)
+#define MPI_Issend(buf, count, datatype, dest, tag, comm, request)                              Send_or_Recv_Parameters(buf, count, datatype, dest, tag, comm, request)
+#define MPI_Irsend(buf, count, datatype, dest, tag, comm, request)                              Send_or_Recv_Parameters(buf, count, datatype, dest, tag, comm, request)
 #define MPI_Irecv_c                                                                             MPI_Irecv
-#define MPI_Irecv(buf, count, datatype, source, tag, comm, request)                             (MPIUNI_ARG(buf), MPIUNI_ARG(count), MPIUNI_ARG(datatype), MPIUNI_ARG(source), MPIUNI_ARG(tag), MPIUNI_ARG(comm), MPIUNI_ARG(request), MPIUni_Abort(MPI_COMM_WORLD, 0))
+#define MPI_Irecv(buf, count, datatype, source, tag, comm, request)                             Send_or_Recv_Parameters(buf, count, datatype, source, tag, comm, request)
 #define MPI_Isend_c                                                                             MPI_Isend
-#define MPI_Isend(buf, count, datatype, dest, tag, comm, request)                               (MPIUNI_ARG(buf), MPIUNI_ARG(count), MPIUNI_ARG(datatype), MPIUNI_ARG(dest), MPIUNI_ARG(tag), MPIUNI_ARG(comm), MPIUNI_ARG(request), MPIUni_Abort(MPI_COMM_WORLD, 0))
+#define MPI_Isend(buf, count, datatype, dest, tag, comm, request)                               Send_or_Recv_Parameters(buf, count, datatype, dest, tag, comm, request)
 #define MPI_Wait(request, status)                                                               (MPIUNI_ARG(request), MPIUNI_ARG(status), MPI_SUCCESS)
 #define MPI_Test(request, flag, status)                                                         (MPIUNI_ARG(request), MPIUNI_ARG(status), *(flag) = 0, MPI_SUCCESS)
 #define MPI_Request_free(request)                                                               (MPIUNI_ARG(request), MPI_SUCCESS)
