@@ -3,35 +3,31 @@
 !  they cannot currently be generated automatically
 !
 
-      interface
-        subroutine PetscLayoutRestoreRanges(a, b, z)
-          use, intrinsic :: ISO_C_binding
-          import tPetscLayout
-          PetscLayout a
-          PetscInt, pointer :: b(:)
-          PetscErrorCode z
-        end subroutine
-      end interface
-
-      interface
-        subroutine PetscSectionRestoreConstraintIndices(s, p, a, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tPetscSection
-          PetscInt p
-          PetscInt, pointer :: a(:)
-          PetscErrorCode ierr
-          PetscSection s
-        end subroutine
-      end interface
-
-      interface
-        subroutine PetscSectionRestoreFieldConstraintIndices(s, p, f, a, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tPetscSection
-          PetscSection      :: s
-          PetscInt          :: p
-          PetscInt          :: f
-          PetscInt, pointer :: a(:)
-          PetscErrorCode    :: ierr
-        end subroutine
-      end interface
+interface
+  subroutine PetscLayoutRestoreRanges(map, range, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tPetscLayout
+    PetscLayout map
+    PetscInt, pointer :: range(:)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+  
+  subroutine PetscSectionRestoreConstraintIndices(s, point, indices, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tPetscSection
+    PetscSection s
+    PetscInt point
+    PetscInt, pointer :: indices(:)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+  
+  subroutine PetscSectionRestoreFieldConstraintIndices(s, point, field, indices, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tPetscSection
+    PetscSection      :: s
+    PetscInt          :: point
+    PetscInt          :: field
+    PetscInt, pointer :: indices(:)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+end interface

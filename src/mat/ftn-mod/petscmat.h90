@@ -1,127 +1,125 @@
-      interface
-        subroutine MatFDColoringRestorePerturbedColumns(i, len, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMatFDColoring
-          PetscInt, pointer :: array(:)
-          PetscInt len
-          PetscErrorCode ierr
-          MatFDColoring i
-        end subroutine
-      end interface
+interface MatDenseGetArray
+  subroutine MatDenseGetArray1d(A, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMat
+    Mat A
+    PetscScalar, pointer :: array(:)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+  subroutine MatDenseGetArray2d(A, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMat
+    Mat A
+    PetscScalar, pointer :: array(:, :)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+end interface
 
-      interface MatDenseGetArray
-        subroutine MatDenseGetArray1d(v, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMat
-          PetscScalar, pointer :: array(:)
-          PetscErrorCode ierr
-          Mat v
-        end subroutine
-        subroutine MatDenseGetArray2d(v, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMat
-          PetscScalar, pointer :: array(:, :)
-          PetscErrorCode ierr
-          Mat v
-        end subroutine
-      end interface
+interface MatDenseRestoreArray
+  subroutine MatDenseRestoreArray1d(A, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMat
+    Mat A
+    PetscScalar, pointer :: array(:)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+  subroutine MatDenseRestoreArray2d(A, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMat
+    Mat A
+    PetscScalar, pointer :: array(:, :)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+end interface
 
-      interface MatDenseRestoreArray
-        subroutine MatDenseRestoreArray1d(v, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMat
-          PetscScalar, pointer :: array(:)
-          PetscErrorCode ierr
-          Mat v
-        end subroutine
-        subroutine MatDenseRestoreArray2d(v, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMat
-          PetscScalar, pointer :: array(:, :)
-          PetscErrorCode ierr
-          Mat v
-        end subroutine
-      end interface
+interface MatDenseGetArrayRead
+  subroutine MatDenseGetArrayRead1d(A, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMat
+    Mat A
+    PetscScalar, pointer :: array(:)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+  subroutine MatDenseGetArrayRead2d(A, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMat
+    Mat A
+    PetscScalar, pointer :: array(:, :)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+end interface
 
-      interface MatDenseGetArrayRead
-        subroutine MatDenseGetArrayRead1d(v, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMat
-          PetscScalar, pointer :: array(:)
-          PetscErrorCode ierr
-          Mat v
-        end subroutine
-        subroutine MatDenseGetArrayRead2d(v, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMat
-          PetscScalar, pointer :: array(:, :)
-          PetscErrorCode ierr
-          Mat v
-        end subroutine
-      end interface
+interface MatDenseRestoreArrayRead
+  subroutine MatDenseRestoreArrayRead1d(A, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMat
+    Mat A
+    PetscScalar, pointer :: array(:)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+  subroutine MatDenseRestoreArrayRead2d(A, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMat
+    Mat A
+    PetscScalar, pointer :: array(:, :)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+end interface
 
-      interface MatDenseRestoreArrayRead
-        subroutine MatDenseRestoreArrayRead1d(v, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMat
-          PetscScalar, pointer :: array(:)
-          PetscErrorCode ierr
-          Mat v
-        end subroutine
-        subroutine MatDenseRestoreArrayRead2d(v, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMat
-          PetscScalar, pointer :: array(:, :)
-          PetscErrorCode ierr
-          Mat v
-        end subroutine
-      end interface
+interface MatDenseGetArrayWrite
+  subroutine MatDenseGetArrayWrite1d(A, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMat
+    Mat A
+    PetscScalar, pointer :: array(:)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+  subroutine MatDenseGetArrayWrite2d(A, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMat
+    Mat A
+    PetscScalar, pointer :: array(:, :)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+end interface
 
-      interface MatDenseGetArrayWrite
-        subroutine MatDenseGetArrayWrite1d(v, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMat
-          PetscScalar, pointer :: array(:)
-          PetscErrorCode ierr
-          Mat v
-        end subroutine
-        subroutine MatDenseGetArrayWrite2d(v, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMat
-          PetscScalar, pointer :: array(:, :)
-          PetscErrorCode ierr
-          Mat v
-        end subroutine
-      end interface
+interface MatDenseRestoreArrayWrite
+  subroutine MatDenseRestoreArrayWrite1d(A, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMat
+    Mat A
+    PetscScalar, pointer :: array(:)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+  subroutine MatDenseRestoreArrayWrite2d(A, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMat
+    Mat A
+    PetscScalar, pointer :: array(:, :)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+end interface
 
-      interface MatDenseRestoreArrayWrite
-        subroutine MatDenseRestoreArrayWrite1d(v, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMat
-          PetscScalar, pointer :: array(:)
-          PetscErrorCode ierr
-          Mat v
-        end subroutine
-        subroutine MatDenseRestoreArrayWrite2d(v, array, ierr)
-          use, intrinsic :: ISO_C_binding
-          import tMat
-          PetscScalar, pointer :: array(:, :)
-          PetscErrorCode ierr
-          Mat v
-        end subroutine
-      end interface
+interface
+  subroutine MatFDColoringRestorePerturbedColumns(i, len, array, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMatFDColoring
+    PetscInt, pointer :: array(:)
+    PetscInt len
+    PetscErrorCode, intent(out) :: ierr
+    MatFDColoring i
+  end subroutine
 
-      interface
-        subroutine MatNullSpaceRestoreVecs(a, b, c, d, z)
-          use, intrinsic :: ISO_C_binding
-          import tMatNullSpace, tVec
-          MatNullSpace :: a
-          PetscBool :: b
-          PetscInt :: c
-          Vec, pointer :: d(:)
-          PetscErrorCode z
-        end subroutine
-      end interface
+  subroutine MatNullSpaceRestoreVecs(a, b, c, d, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tMatNullSpace, tVec
+    MatNullSpace :: a
+    PetscBool :: b
+    PetscInt :: c
+    Vec, pointer :: d(:)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
 #if defined(_WIN32) && defined(PETSC_USE_SHARED_LIBRARIES)
 !DEC$ ATTRIBUTES DLLEXPORT::MatNullSpaceRestoreVecs
 #endif
+end interface

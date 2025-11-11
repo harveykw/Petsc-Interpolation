@@ -1,11 +1,11 @@
-     interface
-       subroutine PetscQuadratureRestoreData(q, dim, nc, np, p, w, ierr)
-         use, intrinsic :: ISO_C_binding
-         import tPetscQuadrature
-         PetscInt dim, nc, np
-         PetscReal, pointer :: p(:)
-         PetscReal, pointer :: w(:)
-         PetscErrorCode ierr
-         PetscQuadrature q
-       end subroutine
-     end interface
+interface
+  subroutine PetscQuadratureRestoreData(q, dim, nc, np, p, w, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tPetscQuadrature
+    PetscInt dim, nc, np
+    PetscReal, pointer :: p(:)
+    PetscReal, pointer :: w(:)
+    PetscQuadrature q
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+end interface

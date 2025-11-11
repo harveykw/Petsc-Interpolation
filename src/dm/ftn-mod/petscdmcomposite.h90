@@ -1,54 +1,58 @@
-        interface DMCompositeGetEntries
-          subroutine DMCompositeGetEntries1(dm1, d1, ierr)
-            use, intrinsic :: ISO_C_binding
-            import tDM
-            DM dm1
-            DM d1
-            PetscErrorCode ierr
-          end subroutine
+interface DMCompositeGetEntries
+  subroutine DMCompositeGetEntries1(dm, d1, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tDM
+    DM dm
+    DM d1
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
 
-          subroutine DMCompositeGetEntries2(dm1, d1, d2, ierr)
-            use, intrinsic :: ISO_C_binding
-            import tDM
-            DM dm1
-            DM d1, d2
-            PetscErrorCode ierr
-          end subroutine
+  subroutine DMCompositeGetEntries2(dm, d1, d2, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tDM
+    DM dm
+    DM d1, d2
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
 
-          subroutine DMCompositeGetEntries3(dm1, d1, d2, d3, ierr)
-            use, intrinsic :: ISO_C_binding
-            import tDM
-            DM dm1
-            DM d1, d2, d3
-            PetscErrorCode ierr
-          end subroutine
+  subroutine DMCompositeGetEntries3(dm, d1, d2, d3, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tDM
+    DM dm
+    DM d1, d2, d3
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
 
-          subroutine DMCompositeGetEntries4(dm1, d1, d2, d3, d4, ierr)
-            use, intrinsic :: ISO_C_binding
-            import tDM
-            DM dm1
-            PetscInt d2, d4
-            DM d1, d3
-            PetscErrorCode ierr
-          end subroutine
-        end interface
+  subroutine DMCompositeGetEntries4(dm, d1, d2, d3, d4, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tDM
+    DM dm
+    DM d1, d2, d3, d4
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
 
-        interface DMCompositeRestoreGlobalISs
-          subroutine DMCompositeRestoreGlobalISs(dm, iss, ierr)
-            use, intrinsic :: ISO_C_binding
-            import tDM, tIS
-            DM dm
-            IS, pointer :: iss(:)
-            PetscErrorCode ierr
-          end subroutine
-        end interface
+  subroutine DMCompositeGetEntries5(dm, d1, d2, d3, d4, d5, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tDM
+    DM dm
+    DM d1, d2, d3, d4, d5
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+end interface DMCompositeGetEntries
 
-        interface DMCompositeRestoreLocalISs
-          subroutine DMCompositeRestoreLocalISs(dm, iss, ierr)
-            use, intrinsic :: ISO_C_binding
-            import tDM, tIS
-            DM dm
-            IS, pointer :: iss(:)
-            PetscErrorCode ierr
-          end subroutine
-        end interface
+interface
+  subroutine DMCompositeRestoreGlobalISs(dm, iss, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tDM, tIS
+    DM dm
+    IS, pointer :: iss(:)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+  subroutine DMCompositeRestoreLocalISs(dm, iss, ierr)
+    use, intrinsic :: ISO_C_binding
+    import tDM, tIS
+    DM dm
+    IS, pointer :: iss(:)
+    PetscErrorCode, intent(out) :: ierr
+  end subroutine
+end interface

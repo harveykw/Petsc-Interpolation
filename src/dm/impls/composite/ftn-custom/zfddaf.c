@@ -33,29 +33,29 @@
   #define dmcompositerestorelocaliss_      dmcompositerestorelocaliss
 #endif
 
-PETSC_EXTERN void dmcompositegetentries1_(DM *dm, DM *da1, PetscErrorCode *ierr)
+PETSC_EXTERN void dmcompositegetentries1_(DM *dm, DM *d1, PetscErrorCode *ierr)
 {
-  *ierr = DMCompositeGetEntries(*dm, da1);
+  *ierr = DMCompositeGetEntries(*dm, d1);
 }
 
-PETSC_EXTERN void dmcompositegetentries2_(DM *dm, DM *da1, DM *da2, PetscErrorCode *ierr)
+PETSC_EXTERN void dmcompositegetentries2_(DM *dm, DM *d1, DM *d2, PetscErrorCode *ierr)
 {
-  *ierr = DMCompositeGetEntries(*dm, da1, da2);
+  *ierr = DMCompositeGetEntries(*dm, d1, d2);
 }
 
-PETSC_EXTERN void dmcompositegetentries3_(DM *dm, DM *da1, DM *da2, DM *da3, PetscErrorCode *ierr)
+PETSC_EXTERN void dmcompositegetentries3_(DM *dm, DM *d1, DM *d2, DM *d3, PetscErrorCode *ierr)
 {
-  *ierr = DMCompositeGetEntries(*dm, da1, da2, da3);
+  *ierr = DMCompositeGetEntries(*dm, d1, d2, d3);
 }
 
-PETSC_EXTERN void dmcompositegetentries4_(DM *dm, DM *da1, DM *da2, DM *da3, DM *da4, PetscErrorCode *ierr)
+PETSC_EXTERN void dmcompositegetentries4_(DM *dm, DM *d1, DM *d2, DM *d3, DM *d4, PetscErrorCode *ierr)
 {
-  *ierr = DMCompositeGetEntries(*dm, da1, da2, da3, da4);
+  *ierr = DMCompositeGetEntries(*dm, d1, d2, d3, d4);
 }
 
-PETSC_EXTERN void dmcompositegetentries5_(DM *dm, DM *da1, DM *da2, DM *da3, DM *da4, DM *da5, PetscErrorCode *ierr)
+PETSC_EXTERN void dmcompositegetentries5_(DM *dm, DM *d1, DM *d2, DM *d3, DM *d4, DM *d5, PetscErrorCode *ierr)
 {
-  *ierr = DMCompositeGetEntries(*dm, da1, da2, da3, da4, da5);
+  *ierr = DMCompositeGetEntries(*dm, d1, d2, d3, d4, d5);
 }
 
 PETSC_EXTERN void dmcompositegetglobaliss_(DM *dm, F90Array1d *ptr, PetscErrorCode *ierr PETSC_F90_2PTR_PROTO(ptrd))
