@@ -293,7 +293,8 @@ linux-gcc-pkgs-opt:
     - .stage-2
     - .linux_test
   tags:
-    - gce-u24-stage2, linux-gcov
+    - gce-u24-stage2
+    - linux-gcov
   variables:
     TEST_ARCH: arch-ci-linux-gcc-pkgs-opt
   except:
