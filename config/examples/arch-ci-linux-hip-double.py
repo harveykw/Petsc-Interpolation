@@ -14,8 +14,9 @@ if __name__ == '__main__':
     #'--with-blaslapack-dir=/home/users/balay/soft/instinct/gcc-10.2.0/fblaslapack',
     '--with-make-np=24',
     '--with-make-test-np=8',
-    '--with-hipc=/opt/rocm-5.4.3/bin/hipcc',
-    '--with-hip-dir=/opt/rocm-5.4.3',
+    # Due to KK-5.0's limit, hipcc must also be on PATH
+    '--with-hipc=/opt/rocm-6.2.4/bin/hipcc',
+    '--with-hip-dir=/opt/rocm-6.2.4',
     'COPTFLAGS=-g -O',
     'FOPTFLAGS=-g -O',
     'CXXOPTFLAGS=-g -O',
