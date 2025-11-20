@@ -12,7 +12,7 @@ class Configure(config.package.Package):
     self.version          = '2.9.0'
     #self.minversion       = '2.6.0'
     #self.versionname      = ???
-    self.gitcommit        = 'v'+self.version
+    self.gitcommit        = 'f360e055c1f54322807f5dcda75d41b2d6c1410a' # Nov 5, 2025
     self.download         = ['git://https://github.com/icl-utk-edu/magma']
     self.functions        = ['magma_init']
     self.includes         = ['magma_config.h']
