@@ -870,9 +870,9 @@ static PetscErrorCode ComputePtAP_Mult(Mat F, Vec u, Vec f)
   PetscCall(DMCreateGlobalVector(ctx->dm, &tmp1));
   PetscCall(DMCreateGlobalVector(ctx->dm, &tmp2));
   PetscCall(MatViewFromOptions(ctx->P, NULL, "-interpolator_view"));
-  PetscCall(MatMult(ctx->P, u, tmp1));
+  PetscCall(MatMultTranspose(ctx->P, u, tmp1));
   PetscCall(MatMult(ctx->W, tmp1, tmp2));
-  PetscCall(MatMultTranspose(ctx->P, tmp2, f));
+  PetscCall(MatMult(ctx->P, tmp2, f));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 

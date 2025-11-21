@@ -32,16 +32,20 @@ typedef struct {
   SNES           snes;
   DM             dm;
   Mat            A;//The operator
+  PetscBool      checkEigenvector;
 } AppCtx;
 
 PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
 {
   PetscFunctionBegin;
-  options->mass         = -0.92;
-  options->fixGauge     = PETSC_FALSE;
+  options->mass             = -0.92;
+  options->fixGauge         = PETSC_FALSE;
+  options->checkEigenvector = PETSC_FALSE;
   PetscOptionsBegin(comm, "", "Meshing Problem Options", "DMPLEX");
   PetscCall(PetscOptionsGetString(NULL, NULL, "-grid_file", options->gridFile, sizeof(options->gridFile), NULL));
   PetscCall(PetscOptionsReal("-mass", "fermion mass parameter", "ex7.c", options->mass, &options->mass, NULL));
+  PetscCall(PetscOptionsBool("-run_gauge_fixer", "Run steepest descent gauge fixing from grid", "ex7.c", options->fixGauge, &options->fixGauge, NULL));
+  PetscCall(PetscOptionsBool("-check_eigenvectors", "Check restriction and interpolation reconstructing fine grid eigenvectors", "ex7.c", options->checkEigenvector, &options->checkEigenvector, NULL));
   PetscOptionsEnd();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -734,14 +738,14 @@ static PetscErrorCode RestrictGaugeField(DM fdm, DM cdm)
   PetscCall(VecViewFromOptions(cgauge, NULL, "-coarse_gauge_view"));
   PetscFunctionReturn(0);
 }
-#if 0
-static PetscErrorCode SetPattern(Mat M)
+
+static PetscErrorCode SetPattern_Average(Mat M)
 {
   DM                 fdm, cdm;
   const PetscScalar *ua;
   PetscScalar       *ca;
   PetscInt           faces[4], nf = 4, nt, nz, ny, nx, ns;
-  PetscInt           cvStart, cvEnd, vStart, vEnd, v, cv;
+  PetscInt           cvStart, cvEnd, vStart, vEnd, v, cv=0;
   PetscInt           dim;
   PetscBool          flg;
   PetscSection       s, cs;
@@ -765,11 +769,8 @@ static PetscErrorCode SetPattern(Mat M)
   PetscCall(DMPlexGetDepthStratum(fdm, 0, &vStart, &vEnd));
   PetscCall(DMPlexGetDepthStratum(cdm, 0, &cvStart, &cvEnd));
 
-  PetscInt size = 8*8*8*8;
   // loop over vertices on the fine grid and get their associated
   // fermion field values
-  PetscPrintf(PETSC_COMM_WORLD, "Coarsening ls %" PetscInt_FMT" \n", Ls);
-  cv = cvStart;
   for (PetscInt t = 0; t < nt; t += 2) {
     for (PetscInt z = 0; z < nz; z += 2) {
       for (PetscInt y = 0; y < ny; y += 2) {
@@ -781,30 +782,15 @@ static PetscErrorCode SetPattern(Mat M)
           zoff = z * nx * ny;
           yoff = y * nx;
           v    = vStart + toff + zoff + yoff + x;
-          PetscInt points[16]; // The points in the block
-          PetscCall(DMPlexGetHypercubicTraversal(fdm, s, v, points));// Points stores the list of neighboring vertices
-          PetscCall(PetscSectionGetOffset(s, v, &uoff));
-          PetscCall(PetscSectionGetDof(s, v, &xdof));
-          PetscCall(PetscSectionGetOffset(cs, cv, &coff));
-          for (PetscInt point = 0; point < 16; ++point) {
-            PetscInt uofff;
-            if (point == 0) {
-              for (PetscInt dof = 0; dof < xdof; ++dof) ca[coff + dof] = 1.0 / 16. * ua[uoff + dof];
-              continue;
-            }
-            PetscScalar prodsm[12], prodsn[12];
-            // Right vertex
-            PetscCall(PetscSectionGetOffset(s, points[point], &uofff));
-            DMPlex_MultTranspose3D_Internal(&user->transform[uofff / 12 * 9], 1, &ua[uofff + 0], &prodsm[0]);
-            DMPlex_MultTranspose3D_Internal(&user->transform[uofff / 12 * 9], 1, &ua[uofff + 3], &prodsm[3]);
-            DMPlex_MultTranspose3D_Internal(&user->transform[uofff / 12 * 9], 1, &ua[uofff + 6], &prodsm[6]);
-            DMPlex_MultTranspose3D_Internal(&user->transform[uofff / 12 * 9], 1, &ua[uofff + 9], &prodsm[9]);
-            // g\dag (n)g(m)psi(m)
-            DMPlex_Mult3D_Internal(&user->transform[uoff / 12 * 9], 1, &prodsm[0], &prodsn[0]);
-            DMPlex_Mult3D_Internal(&user->transform[uoff / 12 * 9], 1, &prodsm[3], &prodsn[3]);
-            DMPlex_Mult3D_Internal(&user->transform[uoff / 12 * 9], 1, &prodsm[6], &prodsn[6]);
-            DMPlex_Mult3D_Internal(&user->transform[uoff / 12 * 9], 1, &prodsm[9], &prodsn[9]);
-            for (PetscInt dof = 0; dof < xdof; ++dof) { ca[coff + dof] += 1.0 / 16. * (prodsn[dof]); }
+
+          PetscCall(DMPlexGetSupport(fdm, v, &supp));
+          for (PetscInt dof = 0; dof < 12; ++dof) PetscCall(MatSetValue(M, (cv*12)+dof, (v-vStart)*12+dof, 1.0 / 2.0, ADD_VALUES));//(v-vStart) * 12 gives us the appropriate point for the vertex
+          for (PetscInt d = 0; d < dim; ++d) {
+            PetscInt offset;
+
+            PetscCall(DMPlexGetCone(fdm, supp[2 * d + 1], &cone));
+            PetscCall(PetscSectionGetOffset(s, cone[1], &offset));
+            for (PetscInt dof = 0; dof < 12; ++dof) PetscCall(MatSetValue(M, (cv*12)+dof, offset+dof, 1.0 / 8.0, ADD_VALUES));// cv*12+dof gives the column of the entry in the entry of the fermion field at coarse vertex cv.
           }
         }
       }
@@ -812,14 +798,14 @@ static PetscErrorCode SetPattern(Mat M)
   }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
-#endif
-static PetscErrorCode SetPattern_Average(Mat M)
+
+static PetscErrorCode SetPattern_Average_Interp(Mat M)
 {
   DM                 fdm, cdm;
   const PetscScalar *ua;
   PetscScalar       *ca;
   PetscInt           faces[4], nf = 4, nt, nz, ny, nx, ns;
-  PetscInt           cvStart, cvEnd, vStart, vEnd, v, cv;
+  PetscInt           cvStart, cvEnd, vStart, vEnd, v, cv=0;
   PetscInt           dim;
   PetscBool          flg;
   PetscSection       s, cs;
@@ -843,10 +829,8 @@ static PetscErrorCode SetPattern_Average(Mat M)
   PetscCall(DMPlexGetDepthStratum(fdm, 0, &vStart, &vEnd));
   PetscCall(DMPlexGetDepthStratum(cdm, 0, &cvStart, &cvEnd));
 
-  PetscInt size = 8*8*8*8;
   // loop over vertices on the fine grid and get their associated
   // fermion field values
-  cv = cvStart;
   for (PetscInt t = 0; t < nt; t += 2) {
     for (PetscInt z = 0; z < nz; z += 2) {
       for (PetscInt y = 0; y < ny; y += 2) {
@@ -858,16 +842,15 @@ static PetscErrorCode SetPattern_Average(Mat M)
           zoff = z * nx * ny;
           yoff = y * nx;
           v    = vStart + toff + zoff + yoff + x;
-          PetscInt points[16]; // The points in the block
 
           PetscCall(DMPlexGetSupport(fdm, v, &supp));
-          for (PetscInt dof = 0; dof < 12; ++dof) PetscCall(MatSetValue(M, v, cv+dof, 1.0 / 2.0, ADD_VALUES));
+          for (PetscInt dof = 0; dof < 12; ++dof) PetscCall(MatSetValue(M, (v-vStart)*12+dof, (cv*12)+dof, 1.0, ADD_VALUES));//(v-vStart) * 12 gives us the appropriate point for the vertex
           for (PetscInt d = 0; d < dim; ++d) {
             PetscInt offset;
 
-            PetscCall(DMPlexGetCone(fdm, supp[2 * d + 1], &cone)); // d = 0 had right most entry.
-            PetscCall(PetscSectionGetOffset(s, cone[0], &offset));
-            for (PetscInt dof = 0; dof < 12; ++dof) PetscCall(MatSetValue(M, offset, cv+dof, 1.0 / 16.0, ADD_VALUES));
+            PetscCall(DMPlexGetCone(fdm, supp[2 * d + 1], &cone));
+            PetscCall(PetscSectionGetOffset(s, cone[1], &offset));
+            for (PetscInt dof = 0; dof < 12; ++dof) PetscCall(MatSetValue(M, offset+dof, (cv*12)+dof, 1.0 / 4.0, ADD_VALUES));// cv*12+dof gives the column of the entry in the entry of the fermion field at coarse vertex cv.
           }
         }
       }
@@ -902,22 +885,37 @@ static PetscErrorCode SetupRestriction(DM dm, Mat *RestrictionOperator, AppCtx *
 
   PetscFunctionBegin;
   PetscCall(DMCreateLocalVector(dm, &u));
-  // Configure the matshell to represent the operator, this probably doesn't change much
   PetscCall(VecGetLocalSize(u, &locSize)); //reduction of size is 1/2^dim
   PetscCall(MatCreate(PETSC_COMM_WORLD, RestrictionOperator));
-  //PetscCall(MatCreateAIJ(PETSC_COMM_WORLD, locSize, locSize/16, PETSC_DETERMINE, PETSC_DETERMINE, 12, NULL, 12, NULL, RestrictionOperator));
-  PetscCall(MatSetSizes(*RestrictionOperator, locSize, locSize/16, PETSC_DETERMINE, PETSC_DETERMINE));
-  // PetscCall(MatSetFromOptions(*RestrictionOperator));
+  PetscCall(MatSetSizes(*RestrictionOperator, locSize/16, locSize, PETSC_DETERMINE, PETSC_DETERMINE));
   PetscCall(MatSetType(*RestrictionOperator, MATAIJ));
   PetscCall(MatSetUp(*RestrictionOperator));
-
-  // Loop over and set block diagonal structure. just start with 1s for simplicity i guess and improved to get speedup when it iterates at all
-  //
   PetscCall(MatSetDM(*RestrictionOperator, dm));
 
   PetscCall(SetPattern_Average(*RestrictionOperator));
   PetscCall(MatAssemblyBegin(*RestrictionOperator, MAT_FINAL_ASSEMBLY));
   PetscCall(MatAssemblyEnd(*RestrictionOperator, MAT_FINAL_ASSEMBLY));
+  PetscCall(VecDestroy(&u));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+static PetscErrorCode SetupInterpolation(DM dm, Mat *InterpolationOperator, AppCtx *user)
+{
+  Vec      u;
+  PetscInt locSize;
+
+  PetscFunctionBegin;
+  PetscCall(DMCreateLocalVector(dm, &u));
+  PetscCall(VecGetLocalSize(u, &locSize)); //reduction of size is 1/2^dim
+  PetscCall(MatCreate(PETSC_COMM_WORLD, InterpolationOperator));
+  PetscCall(MatSetSizes(*InterpolationOperator, locSize, locSize/16, PETSC_DETERMINE, PETSC_DETERMINE));
+  PetscCall(MatSetType(*InterpolationOperator, MATAIJ));
+  PetscCall(MatSetUp(*InterpolationOperator));
+  PetscCall(MatSetDM(*InterpolationOperator, dm));
+
+  PetscCall(SetPattern_Average_Interp(*InterpolationOperator));
+  PetscCall(MatAssemblyBegin(*InterpolationOperator, MAT_FINAL_ASSEMBLY));
+  PetscCall(MatAssemblyEnd(*InterpolationOperator, MAT_FINAL_ASSEMBLY));
   PetscCall(VecDestroy(&u));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -990,7 +988,7 @@ static PetscErrorCode Monitor(SNES snes, PetscInt its, PetscReal fnorm, void *ct
     EPS eps;
     KSP ksp;
     PC pc;
-    Mat R, Amat, Pmat;
+    Mat Restriction, Interp, Amat, Pmat, PPT;
     PetscInt nconv;
     AppCtx *user = (AppCtx*)ctx;
 
@@ -998,47 +996,80 @@ static PetscErrorCode Monitor(SNES snes, PetscInt its, PetscReal fnorm, void *ct
     PetscCall(SNESGetApplicationContext(snes, (void*)&user));
     PetscCall(SNESGetKSP(snes, &ksp));
     PetscCall(KSPGetPC(ksp, &pc));
-    PetscCall(PCMGGetRestriction(pc, 1, &R));
+    PetscCall(PCMGGetRestriction(pc, 1, &Restriction));
+    PetscCall(PCMGGetInterpolation(pc, 1, &Interp));
+    PetscCall(MatViewFromOptions(Restriction, NULL, "-restrict_view"));
+    PetscCall(MatViewFromOptions(Interp, NULL, "-interp_view"));
     dm = user->dm;
     PetscCall(DMGetCoarseDM(dm, &cdm));
-    PetscCall(EPSGetConverged(user->eps, &nconv));
-    for (PetscInt evidx = 0; evidx < nconv; ++evidx){
-        Vec ev, ev2, evtilde;
-        PetscReal ev_n2;
-        Mat Ptf, Pti, Id, PtP;
-        PetscReal diagonal=1.0;
-        PetscInt size;
+    PetscCall(PetscPrintf(PETSC_COMM_WORLD, "EigenVector check for iterate %"PetscInt_FMT"\n", its));
+    PetscCall(MatMatTransposeMult(Restriction, Restriction, MAT_INITIAL_MATRIX, PETSC_DETERMINE, &PPT));
+    PetscPrintf(PETSC_COMM_WORLD, "1\n");
+    PetscCall(MatViewFromOptions(PPT, NULL, "-ptp_view"));
+    PetscPrintf(PETSC_COMM_WORLD, "1\n");
+    if (user->checkEigenvector) {
+      PetscCall(EPSGetConverged(user->eps, &nconv));
+      for (PetscInt evidx = 0; evidx < nconv; ++evidx){
+          Vec ev, ev2, evtilde;
+          PetscReal ev_n2;
+          Mat Ptf, Pti, Id;
+          PetscReal diagonal=1.0;
+          PetscInt size;
 
-        PetscCall(DMCreateGlobalVector(dm, &ev));
-        PetscCall(DMCreateGlobalVector(dm, &ev2));
-        PetscCall(DMCreateGlobalVector(cdm, &evtilde));
-        PetscCall(EPSGetEigenvector(user->eps, evidx, ev, NULL));
-#if 0
-        PetscCall(VecGetSize(ev, &size));
-        PetscCall(MatCreateDense(PETSC_COMM_WORLD, size, size, PETSC_DECIDE, PETSC_DECIDE, NULL, &Ptf));
-        PetscCall(MatCreateDense(PETSC_COMM_WORLD, size, size, PETSC_DECIDE, PETSC_DECIDE, NULL, &Pti));
-        PetscCall(MatCreateDense(PETSC_COMM_WORLD, size, size, PETSC_DECIDE, PETSC_DECIDE, NULL, &Id));
-        PetscCall(MatZeroEntries(Id));
-        PetscCall(MatShift(Id, diagonal));
-        PetscCall(MatMatTransposeMult(R, R, MAT_INITIAL_MATRIX, PETSC_DETERMINE, &PtP));
-        PetscPrintf(PETSC_COMM_WORLD, "Computing symbolic factorization\n");
-        PetscCall(MatCholeskyFactorSymbolic(Ptf, PtP, NULL,NULL));
-        PetscPrintf(PETSC_COMM_WORLD, "Computing numeric factorization\n");
-        PetscCall(MatCholeskyFactorNumeric(Ptf, PtP, NULL));
-        PetscPrintf(PETSC_COMM_WORLD, "Solving inverse.\n");
-        PetscCall(MatMatSolve(Ptf, Id, Pti));
-#endif
-        PetscCall(MatMultTranspose(R, ev, evtilde));// level 1 restriction gives me the prolongator because it reuses the matrix and the transpose must be handled manually.
-        PetscCall(MatMult(R, evtilde, ev2));
+          PetscCall(DMCreateGlobalVector(dm, &ev));
+          PetscCall(DMCreateGlobalVector(dm, &ev2));
+          PetscCall(DMCreateGlobalVector(cdm, &evtilde));
+          PetscCall(EPSGetEigenvector(user->eps, evidx, ev, NULL));
+          PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(VecGetSize(ev, &size));
+          PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          /*
+              This ends up being diagonal, just invert on the diagonal
+           */
+          #if 0
+            PetscCall(MatGetFactor(PtP, MATSOLVERPETSC, MAT_FACTOR_CHOLESKY, &Ptf));
+            PetscCall(MatCholeskyFactorSymbolic(Ptf, PtP, NULL,NULL));
+            PetscCall(MatCholeskyFactorNumeric(Ptf, PtP, NULL));
+            PetscCall(MatMatSolve(Ptf, Id, Pti));
+          #endif
+          Vec evt2, diag;
+          PetscScalar *diagonal_entries;
 
-        PetscCall(VecAXPY(ev2, -1.0, ev));
-        PetscCall(VecNorm(ev2, NORM_2, &ev_n2));
-        PetscCall(PetscPrintf(PETSC_COMM_WORLD, "||~e_v - e_v||=%g\n", ev_n2));// This is wrong, as it does not use the orthogonal projector yet
-        PetscCall(DMRestoreGlobalVector(dm, &ev));
-        PetscCall(DMRestoreGlobalVector(dm, &ev2));
-        PetscCall(DMRestoreGlobalVector(cdm, &evtilde));
+          PetscCall(VecDuplicate(evtilde, &diag));
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(MatGetDiagonal(PPT, diag));
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(VecGetArray(diag, &diagonal_entries));
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          for (PetscInt i = 0; i < 4*4*4*4*12; ++i) diagonal_entries[i] = 1.0/diagonal_entries[i];
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(VecRestoreArray(diag, &diagonal_entries));
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(MatDiagonalSet(PPT, diag, INSERT_VALUES));
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(VecDuplicate(evtilde, &evt2));
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(MatMult(Restriction, ev, evtilde));
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(MatMult(PPT, evtilde, evt2));
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(MatMultTranspose(Restriction, evt2, ev2));//Transpose of restriction is the prolongator
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(VecAXPY(ev2, -1.0, ev));
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(VecNorm(ev2, NORM_2, &ev_n2));
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(PetscPrintf(PETSC_COMM_WORLD, "||~e_v - e_v||=%g\n", ev_n2));
+PetscPrintf(PETSC_COMM_WORLD, "1\n");
+          PetscCall(VecDestroy(&diag));
+          PetscCall(VecDestroy(&evt2));
+          PetscCall(VecDestroy(&ev));
+          PetscCall(VecDestroy(&ev2));
+          PetscCall(VecDestroy(&evtilde));
+      }
     }
-    if (its > 0) {
+    PetscCall(MatDestroy(&PPT));
+    if (0) {
         PetscCall(KSPGetOperators(ksp, &Amat, &Pmat));
         PetscCall(KSPSetOperators(ksp, Amat, Pmat));
         PetscCall(PCSetUp(pc));
@@ -1051,12 +1082,13 @@ int main(int argc, char **argv)
 {
   DM          dm, cdm;
   Vec         u, f, x;
-  Mat         M, MC, R;
+  Mat         M, MC, Restrict, Interp;
   SNES        snes;
   PetscRandom r;
   PetscInt    nconv;
   EPS         eps;
   AppCtx      user;
+  PetscScalar diagonal = 1.0;
   MPI_Comm    comm;
 
   PetscCall(PetscInitialize(&argc, &argv, NULL, help));
@@ -1114,17 +1146,30 @@ int main(int argc, char **argv)
 
   KSP ksp;
   PC  pc;
+  Mat Id;
+
+  PetscCall(MatCreateDense(PETSC_COMM_WORLD, 4*4*4*4*12, 4*4*4*4*12, PETSC_DECIDE, PETSC_DECIDE, NULL, &Id));
+  //PetscCall(MatCreateDense(PETSC_COMM_WORLD, 8*8*8*8*12, 4*4*4*4*12, PETSC_DECIDE, PETSC_DECIDE, NULL, &Interp));
+  PetscCall(MatZeroEntries(Id));
+  PetscCall(MatShift(Id, diagonal));
+
   PetscCall(SNESGetKSP(snes, &ksp));
   PetscCall(KSPGetPC(ksp, &pc));
-  PetscCall(SetupRestriction(dm, &R, &user));
-  PetscCall(MatViewFromOptions(R, NULL, "-pre_mg_mat_view"));
-  PetscCall(PCMGSetInterpolation(pc, 1, R));
+  PetscCall(SetupRestriction(dm, &Restrict, &user));
+  //PetscCall(SetupInterpolation(dm, &Interp, &user));
+  PetscCall(MatViewFromOptions(Id, NULL, "-pre_solve_identity_view"));
+  PetscCall(MatViewFromOptions(Restrict, NULL, "-pre_solve_restrict_view"));
+  PetscCall(MatTransposeMatMult(Restrict, Id, MAT_INITIAL_MATRIX, PETSC_DETERMINE, &Interp));
+  PetscCall(MatViewFromOptions(Interp, NULL, "-pre_solve_interp_view"));
+  PetscCall(MatDestroy(&Id));
+  PetscCall(PCMGSetRestriction(pc, 1, Restrict));
+  PetscCall(PCMGSetInterpolation(pc, 1, Interp));
 
   PetscCall(MatSetDM(M, dm));
   PetscCall(EPSCreate(comm, &eps));
   PetscCall(EPSSetOperators(eps, M, NULL));
   PetscCall(EPSSetFromOptions(eps));
-  PetscCall(EPSSolve(eps));
+  if (user.checkEigenvector) PetscCall(EPSSolve(eps));
 
   user.snes = snes;
   user.dm   = dm;
