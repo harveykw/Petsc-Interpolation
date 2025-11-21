@@ -298,7 +298,7 @@ macos-dbg:
     - .macos_test
     - .coverage-disable
   tags:
-    - os:macos-x64
+    - os:macos-x64-test
   variables:
     TEST_ARCH: arch-ci-macos-dbg
     ASAN_OPTIONS: log_path=stdout
