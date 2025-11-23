@@ -1049,7 +1049,7 @@ To use currently downloaded (local) git snapshot - use: --download-'+self.packag
     if not isinstance(rules, list): rules = [rules]
     for rule in rules:
       steps.append('@cd ' + dir + ' && ' + rule + ' >> ${PETSC_DIR}/${PETSC_ARCH}/lib/petsc/conf/' + self.package + '.build.log 2>&1 ||\
-                    (echo "***** Error building/installing ' + self.name + '. Check ${PETSC_DIR}/${PETSC_ARCH}/lib/petsc/conf/' + self.package + '.build.log" && exit 1)')
+                    (echo "***** Error building/installing ' + self.name + '. Check ${PETSC_DIR}/${PETSC_ARCH}/lib/petsc/conf/' + self.package + '.build.log"; cat ${PETSC_ARCH}/lib/' + self.package + '/conf/configure.log 2>/dev/null >> ${PETSC_DIR}/${PETSC_ARCH}/lib/petsc/conf/' + self.package + '.build.log || true; exit 1)')
     self.addMakeRule(self.package + 'build', '', steps)
     if self.argDB['prefix'] and not 'package-prefix-hash' in self.argDB:
       self.framework.postinstalls.append(self.package + 'build')
