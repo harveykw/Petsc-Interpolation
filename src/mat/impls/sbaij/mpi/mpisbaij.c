@@ -697,10 +697,10 @@ static PetscErrorCode MatNorm_MPISBAIJ(Mat mat, NormType type, PetscReal *norm)
       PetscCall(PetscMalloc1(2, &lnorm2));
       PetscCall(MatNorm(baij->A, type, lnorm2));
       *lnorm2 = (*lnorm2) * (*lnorm2);
-      lnorm2++; /* squar power of norm(A) */
+      lnorm2++; /* square power of norm(A) */
       PetscCall(MatNorm(baij->B, type, lnorm2));
       *lnorm2 = (*lnorm2) * (*lnorm2);
-      lnorm2--; /* squar power of norm(B) */
+      lnorm2--; /* square power of norm(B) */
       PetscCallMPI(MPIU_Allreduce(lnorm2, sum, 2, MPIU_REAL, MPIU_SUM, PetscObjectComm((PetscObject)mat)));
       *norm = PetscSqrtReal(sum[0] + 2 * sum[1]);
       PetscCall(PetscFree(lnorm2));
@@ -712,8 +712,7 @@ static PetscErrorCode MatNorm_MPISBAIJ(Mat mat, NormType type, PetscReal *norm)
       PetscInt      brow, bcol, col, bs = baij->A->rmap->bs, row, grow, gcol, mbs = amat->mbs;
       MatScalar    *v;
 
-      PetscCall(PetscMalloc1(mat->cmap->N, &rsum));
-      PetscCall(PetscArrayzero(rsum, mat->cmap->N));
+      PetscCall(PetscCalloc1(mat->cmap->N, &rsum));
       /* Amat */
       v  = amat->a;
       jj = amat->j;
@@ -1533,7 +1532,6 @@ static PetscErrorCode MatSetOption_MPISBAIJ(Mat A, MatOption op, PetscBool flg)
       A->ops->multadd          = MatMultAdd_MPISBAIJ_Hermitian;
       A->ops->multtranspose    = NULL;
       A->ops->multtransposeadd = NULL;
-      A->symmetric             = PETSC_BOOL3_FALSE;
     }
 #endif
     break;
@@ -1582,13 +1580,8 @@ static PetscErrorCode MatDiagonalScale_MPISBAIJ(Mat mat, Vec ll, Vec rr)
   Mat_MPISBAIJ *baij = (Mat_MPISBAIJ *)mat->data;
   Mat           a = baij->A, b = baij->B;
   PetscInt      nv, m, n;
-  PetscBool     flg;
 
   PetscFunctionBegin;
-  if (ll != rr) {
-    PetscCall(VecEqual(ll, rr, &flg));
-    PetscCheck(flg, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE, "For symmetric format, left and right scaling vectors must be same");
-  }
   if (!ll) PetscFunctionReturn(PETSC_SUCCESS);
 
   PetscCall(MatGetLocalSize(mat, &m, &n));
@@ -2162,9 +2155,7 @@ PETSC_EXTERN PetscErrorCode MatCreate_MPISBAIJ(Mat B)
   B->structurally_symmetric      = PETSC_BOOL3_TRUE;
   B->symmetry_eternal            = PETSC_TRUE;
   B->structural_symmetry_eternal = PETSC_TRUE;
-#if defined(PETSC_USE_COMPLEX)
-  B->hermitian = PETSC_BOOL3_FALSE;
-#else
+#if !defined(PETSC_USE_COMPLEX)
   B->hermitian = PETSC_BOOL3_TRUE;
 #endif
 
