@@ -442,10 +442,22 @@ PetscErrorCode DMPlexTransformDestroy(DMPlexTransform *tr)
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+/*
+==========================================================================================================================================
+Harvey's Modification - Add new branch that utilizes a hash table for "uniquifying" or "deduping" faces
+==========================================================================================================================================
+*/
+
+//Note: ctOrderOld is an array of original cell types in depth order ie [tetrahedron, triangle, segment, ...]
+//ctstart is the number for the first cell of each polytope type in the original mesh 
+
 static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, PetscInt ctOrderOld[], PetscInt ctStart[], PetscInt **offset)
 {
   DMLabel  trType = tr->trType;
   PetscInt c, cN, *off;
+
+  PetscBool uniqify = tr->uniqifyPoints;
+  PetscCall(PetscHMapIJKLCreate(tr->faceTable)); //hash table that we will be using for deduping, see if this is the right location later
 
   PetscFunctionBegin;
   if (trType) {
@@ -519,7 +531,12 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
     }
     PetscCall(ISRestoreIndices(rtIS, &reftypes));
     PetscCall(ISDestroy(&rtIS));
-  } else {
+
+  } else if (uniqify){
+
+    DM              dm;
+    PetscCall(DMPlexTransformGetDM(tr, &dm));
+    
     PetscCall(PetscCalloc1(DM_NUM_POLYTOPES * DM_NUM_POLYTOPES, &off));
     for (c = DM_POLYTOPE_POINT; c < DM_NUM_POLYTOPES; ++c) {
       const DMPolytopeType ct = (DMPolytopeType)c;
@@ -530,9 +547,91 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
         PetscInt             Nct, n, i;
 
         if (DMPolytopeTypeGetDim(ct) < 0 || ct == DM_POLYTOPE_UNKNOWN_CELL || ct == DM_POLYTOPE_UNKNOWN_FACE || DMPolytopeTypeGetDim(ctNew) < 0 || ctNew == DM_POLYTOPE_UNKNOWN_CELL || ctNew == DM_POLYTOPE_UNKNOWN_FACE) {
-          off[ct * DM_NUM_POLYTOPES + ctNew] = -1;
+          off[ct * DM_NUM_POLYTOPES + ctNew] = -1; 
           continue;
         }
+
+        off[ct * DM_NUM_POLYTOPES + ctNew] = 0; //I dont think this is required since this was calloced
+
+        //Looping through every polytope at each polytope "coordinate" in the offset table
+        for (i = DM_POLYTOPE_POINT; i < DM_NUM_POLYTOPES; ++i) {
+          const DMPolytopeType ict  = (DMPolytopeType)ctOrderOld[i];
+          const DMPolytopeType ictn = (DMPolytopeType)ctOrderOld[i + 1];
+          PetscCall(DMPlexTransformCellTransform(tr, ict, PETSC_DETERMINE, NULL, &Nct, &rct, &rsize, &cone, &ornt));
+          if (ict == ct) {
+            for (n = 0; n < Nct; ++n)
+              if (rct[n] == ctNew) break;
+
+            if (n == Nct) off[ct * DM_NUM_POLYTOPES + ctNew] = -1;
+            break;
+          }
+
+          //Walking through the target types produced by ict 
+          for (n = 0; n < Nct; ++n)
+
+          /*
+          OLD CODE:
+          if (rct[n] == ctNew) off[ct * DM_NUM_POLYTOPES + ctNew] += (ctStart[ictn] - ctStart[ict]) * rsize[n];
+
+          ====================================================
+          For now I will only consider the case of 2D, hence the faces only being segments
+          ====================================================*/
+           
+            if(rct[n] == ctNew){
+
+              //Loop through the numberings of all ict cells, get their cones, make them into keys, and put them into the hash table
+              
+              const PetscInt *cone;
+              PetscInt        coneSize;
+
+              PetscHashIJKLKey key;
+              PetscHashIter    iter;
+              PetscBool        missing;
+
+              //Loops over every individual numbering for the current ict
+              for (PetscInt m = ctStart[ict]; m < ctStart[ictn]; ++m) {
+                PetscCall(DMPlexGetConeSize(dm, m, &coneSize));
+                PetscCall(DMPlexGetCone(dm, m, &cone)); 
+
+   
+                for (PetscInt e = 0; e < coneSize; ++e) {
+                  PetscInt v0 = cone[e];
+                  PetscInt v1 = cone[(e + 1) % coneSize];
+
+                  PetscInt a = PetscMin(v0, v1);
+                  PetscInt b = PetscMax(v0, v1);
+
+                  key.i = a;
+                  key.j = b;
+                  key.k = 0;
+                  key.l = 0;
+
+                  PetscCall(PetscHMapIJKLPut(tr->faceTable, key, &iter, &missing));
+                  if (missing) {
+                    off[ct * DM_NUM_POLYTOPES + ctNew] += 1;
+                  }
+                }
+              }
+            }
+        }
+      }
+    }
+  }else{
+    PetscCall(PetscCalloc1(DM_NUM_POLYTOPES * DM_NUM_POLYTOPES, &off));
+    for (c = DM_POLYTOPE_POINT; c < DM_NUM_POLYTOPES; ++c) { 
+      const DMPolytopeType ct = (DMPolytopeType)c; 
+      for (cN = DM_POLYTOPE_POINT; cN < DM_NUM_POLYTOPES; ++cN) {
+
+        const DMPolytopeType ctNew = (DMPolytopeType)cN;
+        DMPolytopeType      *rct;
+        PetscInt            *rsize, *cone, *ornt;
+        PetscInt             Nct, n, i;
+
+        if (DMPolytopeTypeGetDim(ct) < 0 || ct == DM_POLYTOPE_UNKNOWN_CELL || ct == DM_POLYTOPE_UNKNOWN_FACE || DMPolytopeTypeGetDim(ctNew) < 0 || ctNew == DM_POLYTOPE_UNKNOWN_CELL || ctNew == DM_POLYTOPE_UNKNOWN_FACE) {
+          off[ct * DM_NUM_POLYTOPES + ctNew] = -1; 
+          continue;
+        }
+
         off[ct * DM_NUM_POLYTOPES + ctNew] = 0;
         for (i = DM_POLYTOPE_POINT; i < DM_NUM_POLYTOPES; ++i) {
           const DMPolytopeType ict  = (DMPolytopeType)ctOrderOld[i];
@@ -550,10 +649,16 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
         }
       }
     }
+
   }
+
   *offset = off;
   PetscFunctionReturn(PETSC_SUCCESS);
 }
+
+
+
+
 
 /*@
   DMPlexTransformSetUp - Create the tables that drive the transform
