@@ -54,7 +54,7 @@ struct _p_DMPlexTransform {
   Harvey's Modification - Added ijkl hash table, and petscbool for determining if we want edges to be deduped
   ==============================================
   */
-  PetscBool     uniqifyPoints;
+  PetscBool     uniquifyPoints;
   PetscHMapIJKL faceTable;
 
   /* Label construction */
