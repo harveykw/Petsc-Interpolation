@@ -539,14 +539,17 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
 
   } else if (uniqify){
 
+
     DM dm;
     PetscCall(DMPlexTransformGetDM(tr, &dm));
     PetscCall(PetscCalloc1(DM_NUM_POLYTOPES * DM_NUM_POLYTOPES, &off));
 
+    //This will be the structure that keeps track of the local Indexes to be inserted as values. Local values are indices of cells across their cell types
+    PetscInt localIndex[DM_NUM_POLYTOPES] = {0};
+
+
     for (c = DM_POLYTOPE_POINT; c < DM_NUM_POLYTOPES; ++c) {
       const DMPolytopeType ct = (DMPolytopeType)c;
-
-      PetscInt localIndex = 0;
 
       for (cN = DM_POLYTOPE_POINT; cN < DM_NUM_POLYTOPES; ++cN) {
 
@@ -614,7 +617,8 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
                   PetscCall(PetscHMapIJKLPut(tr->faceTable, key, &iter, &missing));
                  
                   if (missing) {
-                      PetscCall(PetscHMapIJKLIterSet(tr->faceTable, iter, localIndex++));
+                      PetscInt idx = localIndex[ctNew]++;
+                      PetscCall(PetscHMapIJKLIterSet(tr->faceTable, iter, idx));
                       off[ct * DM_NUM_POLYTOPES + ctNew] += 1;
                   }
                 }
