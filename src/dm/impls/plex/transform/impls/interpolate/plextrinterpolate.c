@@ -38,6 +38,8 @@ static PetscErrorCode DMPlexTransformView_Interpolate(DMPlexTransform tr, PetscV
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+
+
 static PetscErrorCode DMPlexTransformSetFromOptions_Interpolate(DMPlexTransform tr, PetscOptionItems PetscOptionsObject)
 {
   DMPlexTransform_Interpolate *in = (DMPlexTransform_Interpolate *)tr->data;
@@ -47,6 +49,9 @@ static PetscErrorCode DMPlexTransformSetFromOptions_Interpolate(DMPlexTransform 
   PetscOptionsHeadBegin(PetscOptionsObject, "DMPlexTransform Interpolation Options");
   PetscCall(PetscOptionsBool("-dm_plex_transform_interpolate_face_dim", "Create tensor cells", "", in->faceDim, &faceDim, &flg));
   if (flg) PetscCall(DMPlexTransformInterpolateSetFaceDim(tr, faceDim));
+
+
+
   PetscOptionsHeadEnd();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -98,6 +103,9 @@ static PetscErrorCode DMPlexTransformInterpolateSetUp_Triangle(DMPlexTransform_I
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+
+
+
 /*
   The refine types for interpolation are:
 
@@ -107,6 +115,8 @@ static PetscErrorCode DMPlexTransformSetUp_Interpolate(DMPlexTransform tr)
   DMPlexTransform_Interpolate *in = (DMPlexTransform_Interpolate *)tr->data;
   DM                           dm;
   PetscInt                     ict, dim;
+
+  
 
   PetscFunctionBegin;
   PetscCall(DMPlexTransformGetDM(tr, &dm));
@@ -177,11 +187,16 @@ static PetscErrorCode DMPlexTransformGetSubcellOrientation_Interpolate(DMPlexTra
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+
+
+
 static PetscErrorCode DMPlexTransformCellTransform_Interpolate(DMPlexTransform tr, DMPolytopeType source, PetscInt p, PetscInt *rt, PetscInt *Nt, DMPolytopeType *target[], PetscInt *size[], PetscInt *cone[], PetscInt *ornt[])
 {
+
   DMPlexTransform_Interpolate *in       = (DMPlexTransform_Interpolate *)tr->data;
   PetscBool                    identity = DMPolytopeTypeGetDim(source) == in->faceDim + 1 ? PETSC_FALSE : PETSC_TRUE;
 
+  
   PetscFunctionBegin;
   if (rt) *rt = 0;
   if (identity) {
@@ -210,8 +225,16 @@ static PetscErrorCode DMPlexTransformInitialize_Interpolate(DMPlexTransform tr)
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+/*
+Harvey TEMP CODE FOR TESTING UNIQUIFY
+
+*/
+
 PETSC_EXTERN PetscErrorCode DMPlexTransformCreate_Interpolate(DMPlexTransform tr)
 {
+
+  tr->uniquifyPoints = PETSC_TRUE; //HARVEY's  CODE
+
   DMPlexTransform_Interpolate *in;
 
   PetscFunctionBegin;

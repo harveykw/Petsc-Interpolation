@@ -456,8 +456,8 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
   DMLabel  trType = tr->trType;
   PetscInt c, cN, *off;
 
-  PetscBool uniqify = tr->uniqifyPoints;
-  PetscCall(PetscHMapIJKLCreate(tr->faceTable)); //hash table that we will be using for deduping, see if this is the right location later
+  PetscBool uniqify = tr->uniquifyPoints;
+  PetscCall(PetscHMapIJKLCreate(&tr->faceTable)); //hash table that we will be using for deduping, Remember to destroy this later
 
   PetscFunctionBegin;
   if (trType) {
