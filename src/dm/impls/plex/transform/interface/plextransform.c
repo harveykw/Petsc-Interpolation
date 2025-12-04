@@ -1238,6 +1238,15 @@ PetscErrorCode DMPlexTransformGetSourcePoint(DMPlexTransform tr, PetscInt pNew, 
   PetscInt        rt = -1, rtTmp, Nct, n, rp = 0, rO = 0, pO;
   PetscInt        offset = -1, ctS, ctE, ctO = 0, ctTmp, rtS;
 
+  /*
+  ctO = ct original = the type that produced out pNew
+  ctS = where the numbering for ct original above starts in the original mesh
+  ctE = where the numbering for the type after ct original starts in the original mesh
+
+  offset = the offset table entry of the type (ctO) that produced pNew
+  
+  */
+
   PetscFunctionBegin;
   PetscCall(DMPlexTransformGetCellType(tr, pNew, &ctN));
   if (trType) {
@@ -1274,11 +1283,16 @@ PetscErrorCode DMPlexTransformGetSourcePoint(DMPlexTransform tr, PetscInt pNew, 
     }
     PetscCheck(ctO != DM_NUM_POLYTOPES, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE, "Could not determine a cell type for refinement type %" PetscInt_FMT, rt);
   } else {
+
+    //This looks in the offset table and loops over all the source ct that produces the target new ct.
+    //The goal of this block of code appears is to retrieve the producing type 
     for (ctTmp = 0; ctTmp < DM_NUM_POLYTOPES; ++ctTmp) {
       const PetscInt off = tr->offset[ctTmp * DM_NUM_POLYTOPES + ctN];
 
-      if (tr->ctStartNew[ctN] + off > pNew) continue;
-      if (tr->ctStart[tr->ctOrderOld[tr->ctOrderInvOld[ctTmp] + 1]] <= tr->ctStart[ctTmp]) continue;
+      if (tr->ctStartNew[ctN] + off > pNew) continue; //pNew - ctStartNew = local index across the unique ctN types
+
+      if (tr->ctStart[tr->ctOrderOld[tr->ctOrderInvOld[ctTmp] + 1]] <= tr->ctStart[ctTmp]) continue; 
+
       /* TODO Actually keep track of the number produced here instead */
       if (off > offset) {
         ctO    = ctTmp;
@@ -1288,8 +1302,11 @@ PetscErrorCode DMPlexTransformGetSourcePoint(DMPlexTransform tr, PetscInt pNew, 
     rt = -1;
     PetscCheck(offset >= 0, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE, "Source cell type for target point %" PetscInt_FMT " could be not found", pNew);
   }
+
+
   ctS = tr->ctStart[ctO];
   ctE = tr->ctStart[tr->ctOrderOld[tr->ctOrderInvOld[ctO] + 1]];
+
   if (trType) {
     for (rtS = ctS; rtS < ctE; ++rtS) {
       PetscInt val;
@@ -1298,11 +1315,15 @@ PetscErrorCode DMPlexTransformGetSourcePoint(DMPlexTransform tr, PetscInt pNew, 
     }
     PetscCheck(rtS < ctE, PETSC_COMM_SELF, PETSC_ERR_ARG_WRONG, "Could not find point of type %s with refine type %" PetscInt_FMT, DMPolytopeTypes[ctO], rt);
   } else rtS = ctS;
+
+  //Samples the recipes of type ct0 using the first member of ctO, rtS (also ctS)
   PetscCall(DMPlexTransformCellTransform(tr, (DMPolytopeType)ctO, rtS, &rtTmp, &Nct, &rct, &rsize, &cone, &ornt));
   PetscCheck(!trType || rt == rtTmp, PETSC_COMM_SELF, PETSC_ERR_ARG_WRONG, "Point %" PetscInt_FMT " has refine type %" PetscInt_FMT " != %" PetscInt_FMT " refine type which produced point %" PetscInt_FMT, rtS, rtTmp, rt, pNew);
+  
+  //Walking through the targets produced by the ctO type to see which target index matches ctN
   for (n = 0; n < Nct; ++n) {
     if (rct[n] == ctN) {
-      PetscInt tmp = pNew - tr->ctStartNew[ctN] - offset, val, c;
+      PetscInt tmp = pNew - tr->ctStartNew[ctN] - offset, val, c; //tmp is the index within the type ctN, produced by ctO. This is different from localIndex, which is the index within type ctN, produced by all types before ct
 
       if (trType) {
         for (c = ctS; c < ctE; ++c) {
@@ -1315,10 +1336,17 @@ PetscErrorCode DMPlexTransformGetSourcePoint(DMPlexTransform tr, PetscInt pNew, 
         PetscCheck(c < ctE, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE, "Parent point for target point %" PetscInt_FMT " could be not found", pNew);
         rp = c - ctS;
         rO = tmp;
+      } else if (tr -> uniquifyPoints){
+
+        //Maybe we store details such as refine type and producing point in new arrays within the transform object while we build our offset table
+
+        //We can also loop over the numbering between ctS and ctE and check if the point produces pNew via lookup in hash table
+
+
       } else {
         // This assumes that all points of type ctO transform the same way
-        rp = tmp / rsize[n];
-        rO = tmp % rsize[n];
+        rp = tmp / rsize[n]; //The numbering for which point of type ctO produced pNew
+        rO = tmp % rsize[n]; //The refine number for the point of type ctO to see which face is pNew
       }
       break;
     }
