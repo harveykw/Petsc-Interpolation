@@ -55,7 +55,7 @@ struct _p_DMPlexTransform {
   ==============================================
   */
   PetscBool     uniquifyPoints;
-  PetscHMapIJKL faceTable;
+  PetscHMapIJKLUnique faceTable;
 
   /* Label construction */
   PetscBool labelMatchStrata; /* Flag to restrict labeled points to the same cell type as parents */
