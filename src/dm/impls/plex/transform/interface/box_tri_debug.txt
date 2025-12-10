@@ -1,0 +1,93 @@
+Using MAKEFLAGS: EXTRA_OPTIONS=-dm_plex_transform_view ::ascii_info_detail search=dm_impls_plex_tests-ex7_box_tri
+         CC arch-darwin-c-debug/obj/src/dm/impls/plex/transform/interface/plextransform.o
+    CLINKER arch-darwin-c-debug/lib/libpetsc.3.024.0.dylib
+   DSYMUTIL arch-darwin-c-debug/lib/libpetsc.3.024.0.dylib
+    CLINKER arch-darwin-c-debug/tests/dm/impls/plex/tests/ex7
+       TEST arch-darwin-c-debug/tests/counts/dm_impls_plex_tests-ex7_box_tri.counts
+not ok dm_impls_plex_tests-ex7_box_tri # Error code: 77
+#	
+#	Sanity
+#	[CreateOffset][uniqify] ctStart/ctStartNew:
+#	  vertex cts=2 ctsn=2
+#	  segment cts=2 ctsn=6
+#	  tensor_segment cts=2 ctsn=12
+#	  triangle cts=0 ctsn=0
+#	  quadrilateral cts=2 ctsn=2
+#	  tensor_quad cts=2 ctsn=2
+#	  tetrahedron cts=0 ctsn=0
+#	  hexahedron cts=0 ctsn=0
+#	  triangular_prism cts=0 ctsn=0
+#	  tensor_triangular_prism cts=0 ctsn=0
+#	  tensor_quadrilateral_prism cts=0 ctsn=0
+#	  pyramid cts=0 ctsn=0
+#	  FV_ghost_cell cts=6 ctsn=12
+#	  interior_ghost_cell cts=6 ctsn=12
+#	  unknown cts=6 ctsn=12
+#	  unknown_cell cts=6 ctsn=12
+#	  unknown_face cts=6 ctsn=12
+#	[CreateOffset][uniqify] faceTable entries:
+#	  key=(3,4,0,0) inew=1 iold=0
+#	  key=(4,5,0,0) inew=3 iold=1
+#	  key=(3,5,0,0) inew=4 iold=1
+#	  key=(2,3,0,0) inew=0 iold=0
+#	  key=(2,4,0,0) inew=2 iold=0
+#	
+#	End of offset
+#	DMPlexTransform Object: 1 MPI process
+#	  type: transform_interpolate
+#	Source Starts
+#	         vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	              2              2              2              0              2              2              0              0              0
+#	Target Starts
+#	         vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	              2              6             12              0              2              2              0              0              0
+#	Offsets
+#	              vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron
+#	 0  |              0             -1             -1             -1             -1             -1             -1             -1 |
+#	 1  |             -1              5             -1             -1             -1             -1             -1             -1 |
+#	 2  |             -1             -1              0             -1             -1             -1             -1             -1 |
+#	 3  |             -1              0             -1              0             -1             -1             -1             -1 |
+#	 4  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	 5  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	 6  |             -1             -1             -1             -1             -1             -1              0             -1 |
+#	 7  |             -1             -1             -1             -1             -1             -1             -1              0 |
+#	Interpolation transformation DMPlexTransform_0x84000000_0
+#	  face dim: 1
+#	[0]PETSC ERROR: --------------------- Error Message --------------------------------------------------------------
+#	[0]PETSC ERROR: PETSc has generated inconsistent data
+#	[0]PETSC ERROR: New depth 1 range [0,11) overlaps with depth 0 range [2,12)
+#	[0]PETSC ERROR: WARNING! There are unused option(s) set! Could be the program crashed before usage or a spelling mistake, etc!
+#	[0]PETSC ERROR:   Option left: name:-dm_plex_check_all (no value) source: command line
+#	[0]PETSC ERROR:   Option left: name:-dm_view value: ascii::ascii_info_detail source: command line
+#	[0]PETSC ERROR: See https://petsc.org/release/faq/ for trouble shooting.
+#	[0]PETSC ERROR: PETSc Development Git Revision: v3.24.0-82-gabdaf42debb Git Date: 2025-12-07 23:53:00 -0500
+#	[0]PETSC ERROR: ../ex7 with 1 MPI process(es) and PETSC_ARCH arch-darwin-c-debug on Kiko-Laptop.local by harveykwong Wed Dec 10 05:03:43 2025
+#	[0]PETSC ERROR: Configure options: --download PETSC_ARCH=arch-darwin-c-debug triangle --download-triangle
+#	[0]PETSC ERROR: #1 DMPlexCreateDepthStratum() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/impls/plex/plex.c:4447
+#	[0]PETSC ERROR: #2 DMPlexStratify_Topological_Private() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/impls/plex/plex.c:4564
+#	[0]PETSC ERROR: #3 DMPlexStratify() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/impls/plex/plex.c:4629
+#	[0]PETSC ERROR: #4 DMPlexTransformSetCones() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/impls/plex/transform/interface/plextransform.c:2016
+#	[0]PETSC ERROR: #5 DMPlexTransformApply() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/impls/plex/transform/interface/plextransform.c:2892
+#	[0]PETSC ERROR: #6 DMPlexInterpolate_Transform() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/impls/plex/plexcreate.c:300
+#	[0]PETSC ERROR: #7 DMPlexInterpolateInPlace_Internal() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/impls/plex/plexcreate.c:313
+#	[0]PETSC ERROR: #8 DMPlexCreateDoublet() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/impls/plex/plexcreate.c:557
+#	[0]PETSC ERROR: #9 DMPlexCreateFromOptions_Internal() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/impls/plex/plexcreate.c:4986
+#	[0]PETSC ERROR: #10 DMSetFromOptions_Plex() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/impls/plex/plexcreate.c:5236
+#	[0]PETSC ERROR: #11 DMSetFromOptions() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/interface/dm.c:907
+#	[0]PETSC ERROR: #12 CreateMesh() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/impls/plex/tests/ex7.c:334
+#	[0]PETSC ERROR: #13 main() at /Users/harveykwong/Coding/source/petsc-harvey/src/dm/impls/plex/tests/ex7.c:348
+#	[0]PETSC ERROR: PETSc Option Table entries:
+#	[0]PETSC ERROR: -dm_plex_check_all (source: command line)
+#	[0]PETSC ERROR: -dm_plex_shape doublet (source: command line)
+#	[0]PETSC ERROR: -dm_plex_transform_view ::ascii_info_detail (source: command line)
+#	[0]PETSC ERROR: -dm_view ascii::ascii_info_detail (source: command line)
+#	[0]PETSC ERROR: -use_generator (source: command line)
+#	[0]PETSC ERROR: ----------------End of Error Message -------send entire error message to petsc-maint@mcs.anl.gov----------
+#	Abort(77) on node 0 (rank 0 in comm 16): application called MPI_Abort(MPI_COMM_SELF, 77) - process 0
+ ok dm_impls_plex_tests-ex7_box_tri # SKIP Command failed so no diff
+
+
+# FAILED dm_impls_plex_tests-ex7_box_tri
+#
+# To rerun failed tests: 
+#     /usr/bin/make -f gmakefile test test-fail=1

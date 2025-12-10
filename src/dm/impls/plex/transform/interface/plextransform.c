@@ -616,13 +616,16 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
         where the numbering is ordered by LEX ORDER of producers and deduplicated.
 
       Value -1 means: ct never produces ctNew.
-    ------------------------------------------------------------*/
-    PetscCall(PetscCalloc1(DM_NUM_POLYTOPES * DM_NUM_POLYTOPES, &off));
-    for (PetscInt a = 0; a < DM_NUM_POLYTOPES; ++a) {
+
+
+          for (PetscInt a = 0; a < DM_NUM_POLYTOPES; ++a) {
       for (PetscInt b = 0; b < DM_NUM_POLYTOPES; ++b) {
         off[a * DM_NUM_POLYTOPES + b] = -1;
       }
     }
+    ------------------------------------------------------------*/
+    PetscCall(PetscCalloc1(DM_NUM_POLYTOPES * DM_NUM_POLYTOPES, &off));
+
 
     /*------------------------------------------------------------
       Harvey's Reminders
@@ -667,19 +670,23 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
 
       if (DMPolytopeTypeGetDim(ct) < 0 ||
           ct == DM_POLYTOPE_UNKNOWN_CELL ||
-          ct == DM_POLYTOPE_UNKNOWN_FACE)
+          ct == DM_POLYTOPE_UNKNOWN_FACE) {
         continue;
+      }
 
       PetscInt rank_ct = tr->ctOrderInvOld[ct];
-      if (rank_ct < 0 || rank_ct >= DM_NUM_POLYTOPES) continue;
+
 
       for (PetscInt cN = DM_POLYTOPE_POINT; cN < DM_NUM_POLYTOPES; ++cN) {
         const DMPolytopeType ctNew = (DMPolytopeType)cN;
 
+        off[ct * DM_NUM_POLYTOPES + ctNew] = -1; // We set everything to -1 by default
+
         if (DMPolytopeTypeGetDim(ctNew) < 0 ||
             ctNew == DM_POLYTOPE_UNKNOWN_CELL ||
-            ctNew == DM_POLYTOPE_UNKNOWN_FACE)
+            ctNew == DM_POLYTOPE_UNKNOWN_FACE) {
           continue;
+        }
 
         PetscInt prefixCount = 0;
 
@@ -713,6 +720,8 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
           for (PetscInt n = 0; n < Nct_i; ++n) {
             if (rct_i[n] == ctNew) { produces = PETSC_TRUE; break; }
           }
+
+          
 
           /*------------------------------------------------------
             Plex-earlier contributors accumulate deduped ctNew and
@@ -761,11 +770,11 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
 
                 PetscCall(PetscSortInt(faceSize, (PetscInt *)&key));
 
-                /* Prefix-level dedup for this (ct, ctNew) */
+                // Prefix-level dedup for this (ct, ctNew)
                 PetscCall(PetscHMapIJKLPut(prefixTable, key, &iterPrefix, &missingPrefix));
                 if (missingPrefix) prefixCount++;
 
-                /* Global dedup: assign a global index for this ctNew */
+                // Global dedup: assign a global index for this ctNew
                 PetscCall(PetscHMapIJKLUniquePut(tr->faceTable, key, &iterGlobal, &missingGlobal));
                 if (missingGlobal) {
                   PetscInt idx = localIndex[ctNew]++;
@@ -783,24 +792,35 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
             }
           }
 
-          /*------------------------------------------------------
-            Current producer ct assigns its starting index
-          ------------------------------------------------------*/
+          // Current producer ct assigns its starting index
           else if (i == rank_ct) {
             if (produces)
               off[ct * DM_NUM_POLYTOPES + ctNew] = prefixCount;
             break;
           }
 
-          /*------------------------------------------------------
-            Producers after ct in Plex order are irrelevant
-          ------------------------------------------------------*/
+          // Producers after ct in Plex order are irrelevant
           else break;
         }
       }
     }
 
     PetscCall(PetscHMapIJKLDestroy(&prefixTable));
+
+
+    // Debug: report how many unique produced cells of each type we recorded
+    PetscCall(PetscPrintf(PETSC_COMM_SELF, "[CreateOffset][uniqify] ctStart/ctStartNew:\n"));
+    for (PetscInt dbgCt = 0; dbgCt < DM_NUM_POLYTOPES; ++dbgCt) {
+      PetscCall(PetscPrintf(PETSC_COMM_SELF, "  %s cts=%" PetscInt_FMT " ctsn=%" PetscInt_FMT "\n", DMPolytopeTypes[dbgCt], tr->ctStart[dbgCt], tr->ctStartNew[dbgCt]));
+    }
+    PetscCall(PetscPrintf(PETSC_COMM_SELF, "[CreateOffset][uniqify] faceTable entries:\n"));
+    {
+      PetscHashIJKLKey k;
+      PetscHashIJKLVal v;
+      kh_foreach(tr->faceTable, k, v, {
+        PetscCall(PetscPrintf(PETSC_COMM_SELF, "  key=(%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ") inew=%" PetscInt_FMT " iold=%" PetscInt_FMT "\n", k.i, k.j, k.k, k.l, v.inew, v.iold));
+      })
+    }
    
   }else{
     PetscCall(PetscCalloc1(DM_NUM_POLYTOPES * DM_NUM_POLYTOPES, &off));
@@ -1318,14 +1338,15 @@ PetscErrorCode DMPlexTransformGetTargetPoint(DMPlexTransform tr, DMPolytopeType 
   PetscCheck(off >= 0, PETSC_COMM_SELF, PETSC_ERR_ARG_WRONG, "Cell type %s (%" PetscInt_FMT ") of point %" PetscInt_FMT " does not produce type %s for transform %s", DMPolytopeTypes[ct], rt, p, DMPolytopeTypes[ctNew], tr->hdr.type_name);
   newp += off; //At this point newp is at the starting numbering for the new type
 
-  PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint] ct=%s ctNew=%s p=%" PetscInt_FMT " r=%" PetscInt_FMT " ctS=%" PetscInt_FMT " ctE=%" PetscInt_FMT " ctSN=%" PetscInt_FMT " off=%" PetscInt_FMT "\n", DMPolytopeTypes[ct], DMPolytopeTypes[ctNew], p, r, ctS, ctE, ctSN, off));
+  /* Debug: map request */
+  /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint] ct=%s ctNew=%s p=%" PetscInt_FMT " r=%" PetscInt_FMT " ctS=%" PetscInt_FMT " ctE=%" PetscInt_FMT " ctSN=%" PetscInt_FMT " ctEN=%" PetscInt_FMT " off=%" PetscInt_FMT "\n", DMPolytopeTypes[ct], DMPolytopeTypes[ctNew], p, r, ctS, ctE, ctSN, ctEN, off));*/
 
   if(tr->uniquifyPoints){
 
     // Self-produced points keep their order within the type 
     if (ct == ctNew) {
       newp = ctSN + rp; /* rp = p - ctS */
-      PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] self ct=%s p=%" PetscInt_FMT " rp=%" PetscInt_FMT " newp=%" PetscInt_FMT "\n", DMPolytopeTypes[ct], p, rp, newp));
+      /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] self ct=%s p=%" PetscInt_FMT " rp=%" PetscInt_FMT " newp=%" PetscInt_FMT "\n", DMPolytopeTypes[ct], p, rp, newp));*/
     } else {
       // Construct the key and look up the local index within the hash table 
       DM dm;
@@ -1361,20 +1382,20 @@ PetscErrorCode DMPlexTransformGetTargetPoint(DMPlexTransform tr, DMPolytopeType 
           key.k = faceSize > 2 ? face[2]: 0;
           key.l = faceSize > 3 ? face[3]: 0;
           PetscCall(PetscSortInt(faceSize, (PetscInt *)&key));
-          PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] producer ct=%s p=%" PetscInt_FMT " face cf=%" PetscInt_FMT " key=(%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ")\n", DMPolytopeTypes[ct], p, cf, key.i, key.j, key.k, key.l));
+          /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] producer ct=%s p=%" PetscInt_FMT " face cf=%" PetscInt_FMT " key=(%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ")\n", DMPolytopeTypes[ct], p, cf, key.i, key.j, key.k, key.l));*/
 
           PetscCall(PetscHMapIJKLUniqueFind(tr->faceTable, key, &iter, &found));
 
           if(found){
             PetscCall(PetscHMapIJKLUniqueIterGet(tr->faceTable, iter, &entry));
             localIndex = entry.inew;
-            PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] found entry inew=%" PetscInt_FMT " iold=%" PetscInt_FMT "\n", entry.inew, entry.iold));
+            /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] found entry inew=%" PetscInt_FMT " iold=%" PetscInt_FMT "\n", entry.inew, entry.iold));*/
           }else{
             SETERRQ(PETSC_COMM_SELF, PETSC_ERR_ARG_WRONG, "Key not found withing hashmap face table");
           }
 
           newp = ctSN + localIndex;
-          PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] newp=%" PetscInt_FMT " ctSN=%" PetscInt_FMT " localIndex=%" PetscInt_FMT " r=%" PetscInt_FMT "\n", newp, ctSN, localIndex, r));
+          /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] newp=%" PetscInt_FMT " ctSN=%" PetscInt_FMT " localIndex=%" PetscInt_FMT " r=%" PetscInt_FMT "\n", newp, ctSN, localIndex, r));*/
         }
         foff += faceSizes[cf];
       }
@@ -1442,7 +1463,7 @@ PetscErrorCode DMPlexTransformGetSourcePoint(DMPlexTransform tr, PetscInt pNew, 
 
   PetscFunctionBegin;
   PetscCall(DMPlexTransformGetCellType(tr, pNew, &ctN));
-  PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint] pNew=%" PetscInt_FMT " ctNew=%s\n", pNew, DMPolytopeTypes[ctN]));
+  /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint] pNew=%" PetscInt_FMT " ctNew=%s\n", pNew, DMPolytopeTypes[ctN]));*/
 
 
   if (trType && !tr->uniquifyPoints) {
@@ -1498,7 +1519,7 @@ PetscErrorCode DMPlexTransformGetSourcePoint(DMPlexTransform tr, PetscInt pNew, 
     rt = -1;
     PetscCheck(offset >= 0, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE, "Source cell type for target point %" PetscInt_FMT " could be not found", pNew);
   }
-  PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint] chosen ctO=%s offset=%" PetscInt_FMT " ctS=%" PetscInt_FMT " ctE=%" PetscInt_FMT "\n", DMPolytopeTypes[ctO], offset, tr->ctStart[ctO], tr->ctStart[tr->ctOrderOld[tr->ctOrderInvOld[ctO] + 1]]));
+  /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint] chosen ctO=%s offset=%" PetscInt_FMT " ctS=%" PetscInt_FMT " ctE=%" PetscInt_FMT "\n", DMPolytopeTypes[ctO], offset, tr->ctStart[ctO], tr->ctStart[tr->ctOrderOld[tr->ctOrderInvOld[ctO] + 1]]));*/
 
 
   ctS = tr->ctStart[ctO];
@@ -1559,12 +1580,12 @@ PetscErrorCode DMPlexTransformGetSourcePoint(DMPlexTransform tr, PetscInt pNew, 
           key.k = coneSize > 2 ? coneNew[2] : 0;
           key.l = coneSize > 3 ? coneNew[3] : 0;
           PetscCall(PetscSortInt(coneSize, (PetscInt *)&key));
-          PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint][uniqify] pNew=%" PetscInt_FMT " coneSize=%" PetscInt_FMT " key=(%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ")\n", pNew, coneSize, key.i, key.j, key.k, key.l));
+          /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint][uniqify] pNew=%" PetscInt_FMT " coneSize=%" PetscInt_FMT " key=(%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ")\n", pNew, coneSize, key.i, key.j, key.k, key.l));*/
 
           PetscCall(PetscHMapIJKLUniqueHas(tr->faceTable, key, &has));
           PetscCheck(has, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE, "Source point for target point %" PetscInt_FMT " could not be found via face table key", pNew);
           PetscCall(PetscHMapIJKLUniqueGet(tr->faceTable, key, &valEntry));
-          PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint][uniqify] found iold=%" PetscInt_FMT " inew=%" PetscInt_FMT "\n", valEntry.iold, valEntry.inew));
+          /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint][uniqify] found iold=%" PetscInt_FMT " inew=%" PetscInt_FMT "\n", valEntry.iold, valEntry.inew));*/
 
           pO = valEntry.iold;
           rp = pO - ctS; // local index within ctO range

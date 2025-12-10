@@ -1,0 +1,149 @@
+Using MAKEFLAGS: EXTRA_OPTIONS=-dm_plex_transform_view ::ascii_info_detail search=dm_impls_plex_tests-ex7_refcell
+       TEST arch-darwin-c-debug/tests/counts/dm_impls_plex_tests-ex7_refcell.counts
+ ok dm_impls_plex_tests-ex7_refcell
+not ok diff-dm_impls_plex_tests-ex7_refcell # Error code: 1
+#	0a1,138
+#	> 
+#	> Sanity
+#	> [CreateOffset][uniqify] ctStart/ctStartNew:
+#	>   vertex cts=1 ctsn=1
+#	>   segment cts=1 ctsn=4
+#	>   tensor_segment cts=1 ctsn=7
+#	>   triangle cts=0 ctsn=0
+#	>   quadrilateral cts=1 ctsn=1
+#	>   tensor_quad cts=1 ctsn=1
+#	>   tetrahedron cts=0 ctsn=0
+#	>   hexahedron cts=0 ctsn=0
+#	>   triangular_prism cts=0 ctsn=0
+#	>   tensor_triangular_prism cts=0 ctsn=0
+#	>   tensor_quadrilateral_prism cts=0 ctsn=0
+#	>   pyramid cts=0 ctsn=0
+#	>   FV_ghost_cell cts=4 ctsn=7
+#	>   interior_ghost_cell cts=4 ctsn=7
+#	>   unknown cts=4 ctsn=7
+#	>   unknown_cell cts=4 ctsn=7
+#	>   unknown_face cts=4 ctsn=7
+#	> [CreateOffset][uniqify] faceTable entries:
+#	>   key=(1,2,0,0) inew=0 iold=0
+#	>   key=(2,3,0,0) inew=1 iold=0
+#	>   key=(1,3,0,0) inew=2 iold=0
+#	> 
+#	> End of offset
+#	> DMPlexTransform Object: 1 MPI process
+#	>   type: transform_interpolate
+#	> Source Starts
+#	>          vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	>               1              1              1              0              1              1              0              0              0
+#	> Target Starts
+#	>          vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	>               1              4              7              0              1              1              0              0              0
+#	> Offsets
+#	>               vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron
+#	>  0  |              0             -1             -1             -1             -1             -1             -1             -1 |
+#	>  1  |             -1              3             -1             -1             -1             -1             -1             -1 |
+#	>  2  |             -1             -1              0             -1             -1             -1             -1             -1 |
+#	>  3  |             -1              0             -1              0             -1             -1             -1             -1 |
+#	>  4  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	>  5  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	>  6  |             -1             -1             -1             -1             -1             -1              0             -1 |
+#	>  7  |             -1             -1             -1             -1             -1             -1             -1              0 |
+#	> Interpolation transformation DMPlexTransform_0x84000000_0
+#	>   face dim: 1
+#	> 
+#	> Sanity
+#	> [CreateOffset][uniqify] ctStart/ctStartNew:
+#	>   vertex cts=1 ctsn=1
+#	>   segment cts=1 ctsn=4
+#	>   tensor_segment cts=1 ctsn=7
+#	>   triangle cts=0 ctsn=0
+#	>   quadrilateral cts=1 ctsn=1
+#	>   tensor_quad cts=1 ctsn=1
+#	>   tetrahedron cts=0 ctsn=0
+#	>   hexahedron cts=0 ctsn=0
+#	>   triangular_prism cts=0 ctsn=0
+#	>   tensor_triangular_prism cts=0 ctsn=0
+#	>   tensor_quadrilateral_prism cts=0 ctsn=0
+#	>   pyramid cts=0 ctsn=0
+#	>   FV_ghost_cell cts=4 ctsn=7
+#	>   interior_ghost_cell cts=4 ctsn=7
+#	>   unknown cts=4 ctsn=7
+#	>   unknown_cell cts=4 ctsn=7
+#	>   unknown_face cts=4 ctsn=7
+#	> [CreateOffset][uniqify] faceTable entries:
+#	>   key=(1,2,0,0) inew=0 iold=0
+#	>   key=(2,3,0,0) inew=1 iold=0
+#	>   key=(1,3,0,0) inew=2 iold=0
+#	> 
+#	> End of offset
+#	> DMPlexTransform Object: 1 MPI process
+#	>   type: transform_interpolate
+#	> Source Starts
+#	>          vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	>               1              1              1              0              1              1              0              0              0
+#	> Target Starts
+#	>          vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	>               1              4              7              0              1              1              0              0              0
+#	> Offsets
+#	>               vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron
+#	>  0  |              0             -1             -1             -1             -1             -1             -1             -1 |
+#	>  1  |             -1              3             -1             -1             -1             -1             -1             -1 |
+#	>  2  |             -1             -1              0             -1             -1             -1             -1             -1 |
+#	>  3  |             -1              0             -1              0             -1             -1             -1             -1 |
+#	>  4  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	>  5  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	>  6  |             -1             -1             -1             -1             -1             -1              0             -1 |
+#	>  7  |             -1             -1             -1             -1             -1             -1             -1              0 |
+#	> Interpolation transformation DMPlexTransform_0x84000001_0
+#	>   face dim: 1
+#	> 
+#	> Sanity
+#	> [CreateOffset][uniqify] ctStart/ctStartNew:
+#	>   vertex cts=1 ctsn=1
+#	>   segment cts=1 ctsn=4
+#	>   tensor_segment cts=1 ctsn=7
+#	>   triangle cts=0 ctsn=0
+#	>   quadrilateral cts=1 ctsn=1
+#	>   tensor_quad cts=1 ctsn=1
+#	>   tetrahedron cts=0 ctsn=0
+#	>   hexahedron cts=0 ctsn=0
+#	>   triangular_prism cts=0 ctsn=0
+#	>   tensor_triangular_prism cts=0 ctsn=0
+#	>   tensor_quadrilateral_prism cts=0 ctsn=0
+#	>   pyramid cts=0 ctsn=0
+#	>   FV_ghost_cell cts=4 ctsn=7
+#	>   interior_ghost_cell cts=4 ctsn=7
+#	>   unknown cts=4 ctsn=7
+#	>   unknown_cell cts=4 ctsn=7
+#	>   unknown_face cts=4 ctsn=7
+#	> [CreateOffset][uniqify] faceTable entries:
+#	>   key=(1,2,0,0) inew=0 iold=0
+#	>   key=(2,3,0,0) inew=1 iold=0
+#	>   key=(1,3,0,0) inew=2 iold=0
+#	> 
+#	> End of offset
+#	> DMPlexTransform Object: 1 MPI process
+#	>   type: transform_interpolate
+#	> Source Starts
+#	>          vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	>               1              1              1              0              1              1              0              0              0
+#	> Target Starts
+#	>          vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	>               1              4              7              0              1              1              0              0              0
+#	> Offsets
+#	>               vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron
+#	>  0  |              0             -1             -1             -1             -1             -1             -1             -1 |
+#	>  1  |             -1              3             -1             -1             -1             -1             -1             -1 |
+#	>  2  |             -1             -1              0             -1             -1             -1             -1             -1 |
+#	>  3  |             -1              0             -1              0             -1             -1             -1             -1 |
+#	>  4  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	>  5  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	>  6  |             -1             -1             -1             -1             -1             -1              0             -1 |
+#	>  7  |             -1             -1             -1             -1             -1             -1             -1              0 |
+#	> Interpolation transformation DMPlexTransform_0x84000001_2
+#	>   face dim: 1
+
+
+# FAILED diff-dm_impls_plex_tests-ex7_refcell
+#
+# To rerun failed tests: 
+#     /usr/bin/make -f gmakefile test test-fail=1
