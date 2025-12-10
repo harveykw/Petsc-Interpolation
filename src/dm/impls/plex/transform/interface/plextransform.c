@@ -628,6 +628,10 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
       ctNew = produced type whose starting index is being computed
       ict   = producer type appearing in Plex order traversal
 
+
+      localIndex = this is an array indexed by polytope type. It keeps track of a specific point's index into their own type across the 
+      entire mesh. So it would keep track of the: i-th triangle, the 5th quad, the 2nd segment, etc
+
       Hash maps:
 
       prefixTable       = temporary hash SET used per (ct, ctNew) to deduplicate faces when 
