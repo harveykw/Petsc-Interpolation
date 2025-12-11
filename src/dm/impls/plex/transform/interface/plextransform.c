@@ -444,66 +444,6 @@ PetscErrorCode DMPlexTransformDestroy(DMPlexTransform *tr)
 
 
 
-static void DMPlexTransformPrintOffsetTable(const PetscInt *off)
-{
-  PetscInt ct, ctNew;
-
-  printf("\n==================== OFFSET TABLE ====================\n");
-  printf("Rows = Source Type (ct)\n");
-  printf("Cols = Produced Type (ctNew)\n\n");
-
-
-  printf("%12s |", "");
-  for (ctNew = DM_POLYTOPE_POINT; ctNew < DM_NUM_POLYTOPES; ++ctNew) {
-    if (DMPolytopeTypeGetDim(ctNew) < 0 ||
-        ctNew == DM_POLYTOPE_UNKNOWN_CELL ||
-        ctNew == DM_POLYTOPE_UNKNOWN_FACE)
-      continue;
-    printf(" %12s", DMPolytopeTypes[ctNew]);
-  }
-  printf("\n");
-
-
-  printf("-------------+");
-  for (ctNew = DM_POLYTOPE_POINT; ctNew < DM_NUM_POLYTOPES; ++ctNew) {
-    if (DMPolytopeTypeGetDim(ctNew) < 0 ||
-        ctNew == DM_POLYTOPE_UNKNOWN_CELL ||
-        ctNew == DM_POLYTOPE_UNKNOWN_FACE)
-      continue;
-    printf("--------------");
-  }
-  printf("\n");
-
-
-  for (ct = DM_POLYTOPE_POINT; ct < DM_NUM_POLYTOPES; ++ct) {
-    if (DMPolytopeTypeGetDim(ct) < 0 ||
-        ct == DM_POLYTOPE_UNKNOWN_CELL ||
-        ct == DM_POLYTOPE_UNKNOWN_FACE)
-      continue;
-
-    printf("%12s |", DMPolytopeTypes[ct]);
-
-    for (ctNew = DM_POLYTOPE_POINT; ctNew < DM_NUM_POLYTOPES; ++ctNew) {
-      if (DMPolytopeTypeGetDim(ctNew) < 0 ||
-          ctNew == DM_POLYTOPE_UNKNOWN_CELL ||
-          ctNew == DM_POLYTOPE_UNKNOWN_FACE)
-        continue;
-
-      PetscInt val = off[ct * DM_NUM_POLYTOPES + ctNew];
-
-      if (val < 0)
-        printf(" %12s", "X"); 
-      else
-        printf(" %12" PetscInt_FMT, val);
-    }
-    printf("\n");
-  }
-
-  printf("======================================================\n\n");
-}
-
-
-
 
 /*
 ==========================================================================================================================================
@@ -805,11 +745,7 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
 
 
     // Debugging
-    PetscCall(PetscPrintf(PETSC_COMM_SELF, "[CreateOffset][uniqify] ctStart/ctStartNew:\n"));
-    for (PetscInt dbgCt = 0; dbgCt < DM_NUM_POLYTOPES; ++dbgCt) {
-      PetscCall(PetscPrintf(PETSC_COMM_SELF, "  %s cts=%" PetscInt_FMT " ctsn=%" PetscInt_FMT "\n", DMPolytopeTypes[dbgCt], tr->ctStart[dbgCt], tr->ctStartNew[dbgCt]));
-    }
-    PetscCall(PetscPrintf(PETSC_COMM_SELF, "[CreateOffset][uniqify] faceTable entries:\n"));
+    PetscCall(PetscPrintf(PETSC_COMM_SELF, "[CreateOffset][uniqify] faceTable (hashmap) contents:\n"));
     {
       PetscHashIJKLKey k;
       PetscHashIJKLVal v;
@@ -855,8 +791,6 @@ static PetscErrorCode DMPlexTransformCreateOffset_Internal(DMPlexTransform tr, P
   }
 
   *offset = off;
-  //DMPlexTransformPrintOffsetTable(off);
-  printf("\nEnd of offset\n");
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -1330,19 +1264,15 @@ PetscErrorCode DMPlexTransformGetTargetPoint(DMPlexTransform tr, DMPolytopeType 
     cind = ct;
     rp   = p - ctS; //the local index of original point p within its type
   }
-  off = tr->offset[cind * DM_NUM_POLYTOPES + ctNew];
-  PetscCheck(off >= 0, PETSC_COMM_SELF, PETSC_ERR_ARG_WRONG, "Cell type %s (%" PetscInt_FMT ") of point %" PetscInt_FMT " does not produce type %s for transform %s", DMPolytopeTypes[ct], rt, p, DMPolytopeTypes[ctNew], tr->hdr.type_name);
-  newp += off; //At this point newp is at the starting numbering for the new type
 
   /* Debug: map request */
   /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint] ct=%s ctNew=%s p=%" PetscInt_FMT " r=%" PetscInt_FMT " ctS=%" PetscInt_FMT " ctE=%" PetscInt_FMT " ctSN=%" PetscInt_FMT " ctEN=%" PetscInt_FMT " off=%" PetscInt_FMT "\n", DMPolytopeTypes[ct], DMPolytopeTypes[ctNew], p, r, ctS, ctE, ctSN, ctEN, off));*/
 
   if(tr->uniquifyPoints){
 
-    // Self-produced points keep their order within the type 
     if (ct == ctNew) {
-      newp = ctSN + rp; /* rp = p - ctS */
-      /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] self ct=%s p=%" PetscInt_FMT " rp=%" PetscInt_FMT " newp=%" PetscInt_FMT "\n", DMPolytopeTypes[ct], p, rp, newp));*/
+      newp = ctSN + rp;
+      //PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] self ct=%s p=%" PetscInt_FMT " rp=%" PetscInt_FMT " newp=%" PetscInt_FMT "\n", DMPolytopeTypes[ct], p, rp, newp));
     } else {
       // Construct the key and look up the local index within the hash table 
       DM dm;
@@ -1378,20 +1308,20 @@ PetscErrorCode DMPlexTransformGetTargetPoint(DMPlexTransform tr, DMPolytopeType 
           key.k = faceSize > 2 ? face[2]: 0;
           key.l = faceSize > 3 ? face[3]: 0;
           PetscCall(PetscSortInt(faceSize, (PetscInt *)&key));
-          PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] producer ct=%s p=%" PetscInt_FMT " face cf=%" PetscInt_FMT " key=(%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ")\n", DMPolytopeTypes[ct], p, cf, key.i, key.j, key.k, key.l));
+          //PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] producer ct=%s p=%" PetscInt_FMT " face cf=%" PetscInt_FMT " key=(%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ")\n", DMPolytopeTypes[ct], p, cf, key.i, key.j, key.k, key.l));
 
           PetscCall(PetscHMapIJKLUniqueFind(tr->faceTable, key, &iter, &found));
 
           if(found){
             PetscCall(PetscHMapIJKLUniqueIterGet(tr->faceTable, iter, &entry));
             localIndex = entry.inew;
-            PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] found entry inew=%" PetscInt_FMT " iold=%" PetscInt_FMT "\n", entry.inew, entry.iold));
+            //PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] found entry inew=%" PetscInt_FMT " iold=%" PetscInt_FMT "\n", entry.inew, entry.iold));
           }else{
             SETERRQ(PETSC_COMM_SELF, PETSC_ERR_ARG_WRONG, "Key not found withing hashmap face table");
           }
 
           newp = ctSN + localIndex;
-          PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] newp=%" PetscInt_FMT " ctSN=%" PetscInt_FMT " localIndex=%" PetscInt_FMT " r=%" PetscInt_FMT "\n", newp, ctSN, localIndex, r));
+          //PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetTargetPoint][uniqify] newp=%" PetscInt_FMT " ctSN=%" PetscInt_FMT " localIndex=%" PetscInt_FMT " r=%" PetscInt_FMT "\n", newp, ctSN, localIndex, r));
         }
         foff += faceSizes[cf];
       }
@@ -1402,6 +1332,10 @@ PetscErrorCode DMPlexTransformGetTargetPoint(DMPlexTransform tr, DMPolytopeType 
     }
 
   } else {
+
+    off = tr->offset[cind * DM_NUM_POLYTOPES + ctNew];
+    PetscCheck(off >= 0, PETSC_COMM_SELF, PETSC_ERR_ARG_WRONG, "Cell type %s (%" PetscInt_FMT ") of point %" PetscInt_FMT " does not produce type %s for transform %s", DMPolytopeTypes[ct], rt, p, DMPolytopeTypes[ctNew], tr->hdr.type_name);
+    newp += off; //At this point newp is at the starting numbering for the new type
 
     //looping through the targets types produced by the original CT
     for (n = 0; n < Nct; ++n) {
@@ -1515,8 +1449,9 @@ PetscErrorCode DMPlexTransformGetSourcePoint(DMPlexTransform tr, PetscInt pNew, 
     rt = -1;
     PetscCheck(offset >= 0, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE, "Source cell type for target point %" PetscInt_FMT " could be not found", pNew);
   }
-  /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint] chosen ctO=%s offset=%" PetscInt_FMT " ctS=%" PetscInt_FMT " ctE=%" PetscInt_FMT "\n", DMPolytopeTypes[ctO], offset, tr->ctStart[ctO], tr->ctStart[tr->ctOrderOld[tr->ctOrderInvOld[ctO] + 1]]));*/
+  PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint] chosen ctO=%s offset=%" PetscInt_FMT " ctS=%" PetscInt_FMT " ctE=%" PetscInt_FMT "\n", DMPolytopeTypes[ctO], offset, tr->ctStart[ctO], tr->ctStart[tr->ctOrderOld[tr->ctOrderInvOld[ctO] + 1]]));
 
+  //All code above is used to calculate the type, ctO that produced the new cell we are interested in.
 
   ctS = tr->ctStart[ctO];
   ctE = tr->ctStart[tr->ctOrderOld[tr->ctOrderInvOld[ctO] + 1]];
@@ -1534,11 +1469,10 @@ PetscErrorCode DMPlexTransformGetSourcePoint(DMPlexTransform tr, PetscInt pNew, 
   PetscCall(DMPlexTransformCellTransform(tr, (DMPolytopeType)ctO, rtS, &rtTmp, &Nct, &rct, &rsize, &cone, &ornt));
   PetscCheck(!trType || rt == rtTmp, PETSC_COMM_SELF, PETSC_ERR_ARG_WRONG, "Point %" PetscInt_FMT " has refine type %" PetscInt_FMT " != %" PetscInt_FMT " refine type which produced point %" PetscInt_FMT, rtS, rtTmp, rt, pNew);
   
-  //Walking through the targets produced by the ctO type to see which target index matches ctN
+  //Walking through the targets produced by the ctO type to see which produced type matches the cell we are interested in
   for (n = 0; n < Nct; ++n) {
     if (rct[n] == ctN) {
-      PetscInt tmp = pNew - tr->ctStartNew[ctN] - offset, val, c; //tmp is the index within the type ctN, produced by ctO. This is different from localIndex, which is the index within type ctN, produced by all types before ct
-
+      PetscInt tmp = pNew - tr->ctStartNew[ctN] - offset, val, c; 
       if (trType && !tr->uniquifyPoints) {
         for (c = ctS; c < ctE; ++c) {
           PetscCall(DMLabelGetValue(trType, c, &val));
@@ -1551,43 +1485,65 @@ PetscErrorCode DMPlexTransformGetSourcePoint(DMPlexTransform tr, PetscInt pNew, 
         rp = c - ctS;
         rO = tmp;
       } else if (tr->uniquifyPoints) {
-        if (ctN == ctO) {
-          // Self-produced points: use direct arithmetic
-          rp = tmp / rsize[n];
-          rO = tmp % rsize[n];
-          pO = ctS + rp;
-          PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint][uniqify] self ct=%s tmp=%" PetscInt_FMT " rp=%" PetscInt_FMT " pO=%" PetscInt_FMT "\n", DMPolytopeTypes[ctO], tmp, rp, pO));
+        const PetscInt targetLocal = pNew - tr->ctStartNew[ctN];
+        PetscBool      found       = PETSC_FALSE;
+
+        if (ctO == ctN) {
+          rp    = pNew - ctS;
+          rO    = 0;
+          found = PETSC_TRUE;
         } else {
-          // Build the face key from the new point's cone and query faceTable directly
-          DM                dm;
-          const PetscInt   *coneNew;
-          PetscInt          coneSize;
-          PetscHashIJKLKey  key;
-          PetscHashIJKLVal  valEntry = PetscHashIJKLValEmpty;
-          PetscBool         has      = PETSC_FALSE;
 
+          DM dm;
           PetscCall(DMPlexTransformGetDM(tr, &dm));
-          PetscCall(DMPlexGetConeSize(dm, pNew, &coneSize));
-          PetscCheck(coneSize <= 4, PETSC_COMM_SELF, PETSC_ERR_SUP, "Do not support faces of size %" PetscInt_FMT " > 4", coneSize);
-          PetscCall(DMPlexGetCone(dm, pNew, &coneNew));
 
-          key.i = coneSize > 0 ? coneNew[0] : 0;
-          key.j = coneSize > 1 ? coneNew[1] : 0;
-          key.k = coneSize > 2 ? coneNew[2] : 0;
-          key.l = coneSize > 3 ? coneNew[3] : 0;
-          PetscCall(PetscSortInt(coneSize, (PetscInt *)&key));
-          /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint][uniqify] pNew=%" PetscInt_FMT " coneSize=%" PetscInt_FMT " key=(%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ")\n", pNew, coneSize, key.i, key.j, key.k, key.l));*/
+          for (c = ctS; c < ctE && !found; ++c) {
+            const PetscInt       *coneLoc, *faceSizes, *faces;
+            const DMPolytopeType *faceTypes;
+            PetscInt              numFaces = 0, foff = 0, faceCount = 0;
 
-          PetscCall(PetscHMapIJKLUniqueHas(tr->faceTable, key, &has));
-          PetscCheck(has, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE, "Source point for target point %" PetscInt_FMT " could not be found via face table key", pNew);
-          PetscCall(PetscHMapIJKLUniqueGet(tr->faceTable, key, &valEntry));
-          /*PetscCall(PetscPrintf(PETSC_COMM_SELF, "[GetSourcePoint][uniqify] found iold=%" PetscInt_FMT " inew=%" PetscInt_FMT "\n", valEntry.iold, valEntry.inew));*/
+            PetscCall(DMPlexGetCone(dm, c, &coneLoc));
+            if (ctO != DM_POLYTOPE_SEGMENT && ctO != DM_POLYTOPE_POINT_PRISM_TENSOR) PetscCall(DMPlexGetRawFaces_Internal(dm, ctO, coneLoc, &numFaces, &faceTypes, &faceSizes, &faces));
 
-          pO = valEntry.iold;
-          rp = pO - ctS; // local index within ctO range
-          rO = 0;        // deduped faces have a single replica
+            for (PetscInt cf = 0; cf < numFaces; ++cf) {
+              if (faceTypes[cf] != ctN) {
+                foff += faceSizes[cf];
+                continue;
+              }
+
+              const PetscInt  faceSize = faceSizes[cf];
+              const PetscInt *face     = &faces[foff];
+              PetscHashIJKLKey key;
+              PetscHashIter    iter;
+              PetscBool        inTable;
+              PetscHashIJKLVal entry;
+
+              PetscCheck(faceSize <= 4, PETSC_COMM_SELF, PETSC_ERR_SUP, "Do not support faces of size %" PetscInt_FMT " > 4", faceSize);
+              key.i = face[0];
+              key.j = faceSize > 1 ? face[1] : 0;
+              key.k = faceSize > 2 ? face[2] : 0;
+              key.l = faceSize > 3 ? face[3] : 0;
+              PetscCall(PetscSortInt(faceSize, (PetscInt *)&key));
+
+              PetscCall(PetscHMapIJKLUniqueFind(tr->faceTable, key, &iter, &inTable));
+              if (inTable) {
+                PetscCall(PetscHMapIJKLUniqueIterGet(tr->faceTable, iter, &entry));
+                if (entry.inew == targetLocal) {
+                  rp    = entry.iold - ctS; //Converts it back to a local index 
+                  rO    = faceCount;
+                  found = PETSC_TRUE;
+                  break;
+                }
+              }
+
+              foff += faceSize;
+              ++faceCount;
+            }
+
+            if (ctO != DM_POLYTOPE_SEGMENT && ctO != DM_POLYTOPE_POINT_PRISM_TENSOR) PetscCall(DMPlexRestoreRawFaces_Internal(dm, ctO, coneLoc, &numFaces, &faceTypes, &faceSizes, &faces));
+          }
         }
-
+        PetscCheck(found, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE, "Parent point for target point %" PetscInt_FMT " could be not found", pNew);
       } else {
         // This assumes that all points of type ctO transform the same way
         rp = tmp / rsize[n]; //The numbering for which point of type ctO produced pNew
@@ -1596,6 +1552,7 @@ PetscErrorCode DMPlexTransformGetSourcePoint(DMPlexTransform tr, PetscInt pNew, 
       break;
     }
   }
+  
   PetscCheck(n != Nct, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE, "Replica number for target point %" PetscInt_FMT " could be not found", pNew);
   pO = rp + ctS;
   PetscCheck(!(pO < ctS) && !(pO >= ctE), PETSC_COMM_SELF, PETSC_ERR_PLIB, "Source point %" PetscInt_FMT " is not a %s [%" PetscInt_FMT ", %" PetscInt_FMT ")", pO, DMPolytopeTypes[ctO], ctS, ctE);
