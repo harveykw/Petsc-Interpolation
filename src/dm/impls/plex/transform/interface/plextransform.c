@@ -875,7 +875,7 @@ PetscErrorCode DMPlexTransformSetUp(DMPlexTransform tr)
 
     PetscCall(PetscCalloc2(DM_NUM_POLYTOPES + 1, &ctS, DM_NUM_POLYTOPES + 1, &ctSN));
     PetscCall(PetscCalloc2(DM_NUM_POLYTOPES + 1, &ctC, DM_NUM_POLYTOPES + 1, &ctCN));
-    //For every point in the mesh we check the type and the recipe to see what p produces
+
 
     if(tr->uniquifyPoints){
 
@@ -885,10 +885,34 @@ PetscErrorCode DMPlexTransformSetUp(DMPlexTransform tr)
             const DMPolytopeType *faceTypes;
 
             DMPolytopeType type;
+            DMPolytopeType *rct;
+            PetscInt       *rsize, *cone, *ornt;
+            
+
+            PetscInt        Nct, n;
             DMPlexGetCellType(dm, p, &type);
+            PetscInt dimCt = DMPolytopeTypeGetDim(type);
+            PetscCall(DMPlexTransformCellTransform(tr, type, p, NULL, &Nct, &rct, &rsize, &cone, &ornt));
+
+            //Top level cells
+            for (n = 0; n < Nct; ++n) {
+              DMPolytopeType produced = rct[n];
+              PetscInt       dimProd  = DMPolytopeTypeGetDim(produced);
+
+              if (dimProd == dimCt) {
+                ctCN[produced] += rsize[n];
+
+                PetscCall(PetscPrintf(PETSC_COMM_SELF,
+                  //"[Uniquify] p=%" PetscInt_FMT " ct=%s: produced %s (dim=%d) count=%" PetscInt_FMT " => ctCN[%s]=%" PetscInt_FMT "\n",
+                  p, DMPolytopeTypes[type],
+                  DMPolytopeTypes[produced], (int)dimProd,
+                  rsize[n], DMPolytopeTypes[produced], ctCN[produced]));
+              }
+            }
+
+            //Non-top level cells
 
             PetscCall(DMPlexGetCone(dm, p, &coneLoc));
-
             if (type != DM_POLYTOPE_SEGMENT &&
                 type != DM_POLYTOPE_POINT_PRISM_TENSOR) {
               PetscCall(DMPlexGetRawFaces_Internal(dm, type, coneLoc, &numFaces, &faceTypes, &faceSizes, &faces));
@@ -914,9 +938,13 @@ PetscErrorCode DMPlexTransformSetUp(DMPlexTransform tr)
               PetscCall(PetscSortInt(faceSize, (PetscInt *)&key));
               // Deduplication across prefix (columns)
               PetscCall(PetscHMapIJKLPut(offsetDedup, key, &iterPrefix, &missing));
-              if (missing) ctCN[faceTypes[cf]]++;
+              PetscCall(PetscPrintf(PETSC_COMM_SELF, "    [Uniquify] face cf=%" PetscInt_FMT " type=%s missing=%d\n", cf, DMPolytopeTypes[faceTypes[cf]], (int)missing));
+              if (missing) {
+                ctCN[faceTypes[cf]]++;
+                PetscCall(PetscPrintf(PETSC_COMM_SELF, "      [Uniquify] ctCN[%s] incremented to %" PetscInt_FMT "\n", DMPolytopeTypes[faceTypes[cf]], ctCN[faceTypes[cf]]));
+              }
 
-              
+
             }
             if (type != DM_POLYTOPE_SEGMENT && type != DM_POLYTOPE_POINT_PRISM_TENSOR) {
               PetscCall(DMPlexRestoreRawFaces_Internal(dm, type, coneLoc, &numFaces, &faceTypes, &faceSizes, &faces));
