@@ -337,6 +337,27 @@ PetscErrorCode CreateMesh(MPI_Comm comm, PetscInt testNum, AppCtx *user, DM *dm)
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+static PetscErrorCode CheckEulerCharacteristic(DM dm)
+{
+  MPI_Comm comm;
+  PetscInt depth, dim, d;
+  PetscInt euler = 0;
+
+  PetscFunctionBegin;
+  PetscCall(PetscObjectGetComm((PetscObject)dm, &comm));
+  PetscCall(DMGetDimension(dm, &dim));
+  PetscCall(DMPlexGetDepth(dm, &depth));
+  for (d = 0; d <= depth; ++d) {
+    PetscInt pStart, pEnd, count;
+
+    PetscCall(DMPlexGetDepthStratum(dm, d, &pStart, &pEnd));
+    count = pEnd - pStart;
+    euler += (d % 2) ? -count : count;
+  }
+  PetscCall(PetscPrintf(comm, "Euler characteristic (dim %" PetscInt_FMT "): %" PetscInt_FMT "\n", dim, euler));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
 int main(int argc, char **argv)
 {
   DM     dm;
@@ -346,6 +367,7 @@ int main(int argc, char **argv)
   PetscCall(PetscInitialize(&argc, &argv, NULL, help));
   PetscCall(ProcessOptions(PETSC_COMM_WORLD, &user));
   PetscCall(CreateMesh(PETSC_COMM_WORLD, user.testNum, &user, &dm));
+  PetscCall(CheckEulerCharacteristic(dm));
   PetscCall(DMDestroy(&dm));
   PetscCall(PetscFinalize());
   return 0;
