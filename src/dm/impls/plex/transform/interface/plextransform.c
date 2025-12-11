@@ -887,12 +887,18 @@ PetscErrorCode DMPlexTransformSetUp(DMPlexTransform tr)
             DMPolytopeType type;
             DMPolytopeType *rct;
             PetscInt       *rsize, *cone, *ornt;
+
+
             
 
             PetscInt        Nct, n;
             DMPlexGetCellType(dm, p, &type);
             PetscInt dimCt = DMPolytopeTypeGetDim(type);
             PetscCall(DMPlexTransformCellTransform(tr, type, p, NULL, &Nct, &rct, &rsize, &cone, &ornt));
+
+
+            //This must always run, regardless of uniquifyPoints
+            ++ctC[type];
 
             //Top level cells
             for (n = 0; n < Nct; ++n) {
@@ -902,11 +908,7 @@ PetscErrorCode DMPlexTransformSetUp(DMPlexTransform tr)
               if (dimProd == dimCt) {
                 ctCN[produced] += rsize[n];
 
-                PetscCall(PetscPrintf(PETSC_COMM_SELF,
-                  //"[Uniquify] p=%" PetscInt_FMT " ct=%s: produced %s (dim=%d) count=%" PetscInt_FMT " => ctCN[%s]=%" PetscInt_FMT "\n",
-                  p, DMPolytopeTypes[type],
-                  DMPolytopeTypes[produced], (int)dimProd,
-                  rsize[n], DMPolytopeTypes[produced], ctCN[produced]));
+                //PetscCall(PetscPrintf(PETSC_COMM_SELF,"[Uniquify] p=%" PetscInt_FMT " ct=%s: produced %s (dim=%d) count=%" PetscInt_FMT " => ctCN[%s]=%" PetscInt_FMT "\n",p, DMPolytopeTypes[type],DMPolytopeTypes[produced], (int)dimProd,rsize[n], DMPolytopeTypes[produced], ctCN[produced]));
               }
             }
 
@@ -936,15 +938,11 @@ PetscErrorCode DMPlexTransformSetUp(DMPlexTransform tr)
               key.l = (faceSize > 3) ? face[3] : 0;
 
               PetscCall(PetscSortInt(faceSize, (PetscInt *)&key));
-              // Deduplication across prefix (columns)
               PetscCall(PetscHMapIJKLPut(offsetDedup, key, &iterPrefix, &missing));
-              PetscCall(PetscPrintf(PETSC_COMM_SELF, "    [Uniquify] face cf=%" PetscInt_FMT " type=%s missing=%d\n", cf, DMPolytopeTypes[faceTypes[cf]], (int)missing));
+      
               if (missing) {
-                ctCN[faceTypes[cf]]++;
-                PetscCall(PetscPrintf(PETSC_COMM_SELF, "      [Uniquify] ctCN[%s] incremented to %" PetscInt_FMT "\n", DMPolytopeTypes[faceTypes[cf]], ctCN[faceTypes[cf]]));
+                ctCN[faceTypes[cf]]++;    
               }
-
-
             }
             if (type != DM_POLYTOPE_SEGMENT && type != DM_POLYTOPE_POINT_PRISM_TENSOR) {
               PetscCall(DMPlexRestoreRawFaces_Internal(dm, type, coneLoc, &numFaces, &faceTypes, &faceSizes, &faces));
@@ -969,6 +967,8 @@ PetscErrorCode DMPlexTransformSetUp(DMPlexTransform tr)
       }
     }
 
+    PetscCall(PetscHMapIJKLDestroy(&offsetDedup));
+
 
     for (c = 0; c < DM_NUM_POLYTOPES; ++c) {
       const PetscInt cto  = tr->ctOrderOld[c];
@@ -978,7 +978,7 @@ PetscErrorCode DMPlexTransformSetUp(DMPlexTransform tr)
 
       ctS[cton]  = ctS[cto] + ctC[cto];
       ctSN[ctnn] = ctSN[ctn] + ctCN[ctn];
-      PetscCall(PetscPrintf(PETSC_COMM_SELF, "[ctSN prefix] ctn=%s ctnn=%s ctSN[ctn]=%" PetscInt_FMT " ctCN[ctn]=%" PetscInt_FMT " -> ctSN[ctnn]=%" PetscInt_FMT "\n", DMPolytopeTypes[ctn], DMPolytopeTypes[ctnn], ctSN[ctn], ctCN[ctn], ctSN[ctnn]));
+      
     }
     PetscCall(PetscFree2(ctC, ctCN));
     tr->ctStart    = ctS;

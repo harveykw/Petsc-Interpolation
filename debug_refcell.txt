@@ -1,0 +1,90 @@
+Using MAKEFLAGS: EXTRA_OPTIONS=-dm_plex_transform_view ::ascii_info_detail search=dm_impls_plex_tests-ex7_refcell
+       TEST arch-darwin-c-debug/tests/counts/dm_impls_plex_tests-ex7_refcell.counts
+ ok dm_impls_plex_tests-ex7_refcell
+not ok diff-dm_impls_plex_tests-ex7_refcell # Error code: 1
+#	0a1,79
+#	> 
+#	> Sanity
+#	> [CreateOffset][uniqify] faceTable (hashmap) contents:
+#	>   key=(1,2,0,0) inew=0 iold=0
+#	>   key=(2,3,0,0) inew=1 iold=0
+#	>   key=(1,3,0,0) inew=2 iold=0
+#	> DMPlexTransform Object: 1 MPI process
+#	>   type: transform_interpolate
+#	> Source Starts
+#	>          vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	>               1              1              1              0              1              1              0              0              0
+#	> Target Starts
+#	>          vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	>               1              4              7              0              1              1              0              0              0
+#	> Offsets
+#	>               vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron
+#	>  0  |              0             -1             -1             -1             -1             -1             -1             -1 |
+#	>  1  |             -1              3             -1             -1             -1             -1             -1             -1 |
+#	>  2  |             -1             -1              0             -1             -1             -1             -1             -1 |
+#	>  3  |             -1              0             -1              0             -1             -1             -1             -1 |
+#	>  4  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	>  5  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	>  6  |             -1             -1             -1             -1             -1             -1              0             -1 |
+#	>  7  |             -1             -1             -1             -1             -1             -1             -1              0 |
+#	> Interpolation transformation DMPlexTransform_0x84000000_0
+#	>   face dim: 1
+#	> 
+#	> Sanity
+#	> [CreateOffset][uniqify] faceTable (hashmap) contents:
+#	>   key=(1,2,0,0) inew=0 iold=0
+#	>   key=(2,3,0,0) inew=1 iold=0
+#	>   key=(1,3,0,0) inew=2 iold=0
+#	> DMPlexTransform Object: 1 MPI process
+#	>   type: transform_interpolate
+#	> Source Starts
+#	>          vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	>               1              1              1              0              1              1              0              0              0
+#	> Target Starts
+#	>          vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	>               1              4              7              0              1              1              0              0              0
+#	> Offsets
+#	>               vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron
+#	>  0  |              0             -1             -1             -1             -1             -1             -1             -1 |
+#	>  1  |             -1              3             -1             -1             -1             -1             -1             -1 |
+#	>  2  |             -1             -1              0             -1             -1             -1             -1             -1 |
+#	>  3  |             -1              0             -1              0             -1             -1             -1             -1 |
+#	>  4  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	>  5  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	>  6  |             -1             -1             -1             -1             -1             -1              0             -1 |
+#	>  7  |             -1             -1             -1             -1             -1             -1             -1              0 |
+#	> Interpolation transformation DMPlexTransform_0x84000001_0
+#	>   face dim: 1
+#	> 
+#	> Sanity
+#	> [CreateOffset][uniqify] faceTable (hashmap) contents:
+#	>   key=(1,2,0,0) inew=0 iold=0
+#	>   key=(2,3,0,0) inew=1 iold=0
+#	>   key=(1,3,0,0) inew=2 iold=0
+#	> DMPlexTransform Object: 1 MPI process
+#	>   type: transform_interpolate
+#	> Source Starts
+#	>          vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	>               1              1              1              0              1              1              0              0              0
+#	> Target Starts
+#	>          vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron triangular_prism
+#	>               1              4              7              0              1              1              0              0              0
+#	> Offsets
+#	>               vertex        segment tensor_segment       triangle  quadrilateral    tensor_quad    tetrahedron     hexahedron
+#	>  0  |              0             -1             -1             -1             -1             -1             -1             -1 |
+#	>  1  |             -1              3             -1             -1             -1             -1             -1             -1 |
+#	>  2  |             -1             -1              0             -1             -1             -1             -1             -1 |
+#	>  3  |             -1              0             -1              0             -1             -1             -1             -1 |
+#	>  4  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	>  5  |             -1             -1             -1             -1             -1             -1             -1             -1 |
+#	>  6  |             -1             -1             -1             -1             -1             -1              0             -1 |
+#	>  7  |             -1             -1             -1             -1             -1             -1             -1              0 |
+#	> Interpolation transformation DMPlexTransform_0x84000001_2
+#	>   face dim: 1
+#	> Euler characteristic (dim 2): 1
+
+
+# FAILED diff-dm_impls_plex_tests-ex7_refcell
+#
+# To rerun failed tests: 
+#     /usr/bin/make -f gmakefile test test-fail=1
