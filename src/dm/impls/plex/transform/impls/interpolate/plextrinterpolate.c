@@ -233,7 +233,6 @@ Harvey TEMP CODE FOR TESTING UNIQUIFY
 PETSC_EXTERN PetscErrorCode DMPlexTransformCreate_Interpolate(DMPlexTransform tr)
 {
 
-  tr->uniquifyPoints = PETSC_TRUE; //HARVEY's  CODE
 
   DMPlexTransform_Interpolate *in;
 
