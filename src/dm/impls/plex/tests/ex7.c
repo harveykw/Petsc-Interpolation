@@ -144,6 +144,28 @@ typedef struct {
   PetscBool useGenerator; /* Construct mesh with a mesh generator */
 } AppCtx;
 
+static PetscErrorCode CheckEulerCharacteristic(DM dm)
+{
+  MPI_Comm comm;
+  PetscInt depth, dim, d;
+  PetscInt euler = 0;
+
+  PetscFunctionBegin;
+  PetscCall(PetscObjectGetComm((PetscObject)dm, &comm));
+  PetscCall(DMGetDimension(dm, &dim));
+  PetscCall(DMPlexGetDepth(dm, &depth));
+  for (d = 0; d <= depth; ++d) {
+    PetscInt pStart, pEnd, count;
+
+    PetscCall(DMPlexGetDepthStratum(dm, d, &pStart, &pEnd));
+    count = pEnd - pStart;
+    euler += (d % 2) ? -count : count;
+  }
+  PetscCall(PetscPrintf(comm, "Euler characteristic (dim %" PetscInt_FMT "): %" PetscInt_FMT "\n", dim, euler));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+
 PetscErrorCode ProcessOptions(MPI_Comm comm, AppCtx *options)
 {
   PetscFunctionBegin;
@@ -337,26 +359,6 @@ PetscErrorCode CreateMesh(MPI_Comm comm, PetscInt testNum, AppCtx *user, DM *dm)
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
-static PetscErrorCode CheckEulerCharacteristic(DM dm)
-{
-  MPI_Comm comm;
-  PetscInt depth, dim, d;
-  PetscInt euler = 0;
-
-  PetscFunctionBegin;
-  PetscCall(PetscObjectGetComm((PetscObject)dm, &comm));
-  PetscCall(DMGetDimension(dm, &dim));
-  PetscCall(DMPlexGetDepth(dm, &depth));
-  for (d = 0; d <= depth; ++d) {
-    PetscInt pStart, pEnd, count;
-
-    PetscCall(DMPlexGetDepthStratum(dm, d, &pStart, &pEnd));
-    count = pEnd - pStart;
-    euler += (d % 2) ? -count : count;
-  }
-  PetscCall(PetscPrintf(comm, "Euler characteristic (dim %" PetscInt_FMT "): %" PetscInt_FMT "\n", dim, euler));
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
 
 int main(int argc, char **argv)
 {
@@ -412,7 +414,7 @@ int main(int argc, char **argv)
       args: -dim 2 -simplex 0 -testnum 1 -dm_view ascii::ascii_info_detail
 
   testset:
-    args: -dm_plex_check_all
+    args: -dm_plex_orient -dm_plex_check_all
 
     # Reference cells
     test:
